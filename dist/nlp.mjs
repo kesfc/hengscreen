@@ -1,5 +1,6 @@
 import model from './intent-model.mjs';
 import {classify} from './intent-features.mjs';
+import {validate, metrics, operators} from './engine.mjs';
 
 export const modelName = '本地中文意图模型 · TF-IDF / KNN';
 const metricNames = {pe: '市盈率', vol: '20 日年化波动率'};
@@ -31,6 +32,7 @@ function chineseNumber(word) {
 
 function normalize(text) {
   const value = Array.from(text.normalize('NFKC'), char => traditional[char] ?? char).join('')
+    .replace(/[寬緊調鬆餘閾條變將]/g, char => ({寬:'宽',緊:'紧',調:'调',鬆:'松',餘:'余',閾:'阈',條:'条',變:'变',將:'将'})[char])
     .replace(/百分之([零〇一二两三四五六七八九十百千\d.点]+)/g, '$1%');
   return value.replace(chineseDigits, (word, offset, full) => {
     // “一点”“一些” are qualitative modifiers, not user-entered thresholds.
@@ -106,6 +108,9 @@ export function findConflicts(conditions) {
 }
 
 const advice = /(?:推荐|建议|告诉我|帮我|替我|应该|该|值得|适合)(?:.{0,8})(?:买入|卖出|买哪|卖哪|买什么|卖什么|抄底|买进|加仓|减仓)|(?:哪[只支个]|什么)(?:.{0,6})(?:值得买|该买|可以买|会涨|会跌)|(?:明天|明日|下周|下月|未来)(?:.{0,10})(?:会涨|会跌|必涨|必跌|涨多少|跌多少|能涨|涨停)|(?:预测|保证|承诺)(?:.{0,8})(?:收益|回报|涨跌|股价|上涨|下跌)|(?:可以|能不能|要不要|是否应该)[买卖].{0,8}(?:吗|呢|股票)|买入|卖出|稳赚|必涨|必跌|买卖建议|给我荐股/;
+function tradeRequest(text) {
+  return advice.test(text) || /值得[买卖]|(?:该不该|应该)[买卖]/.test(text);
+}
 const unsupported = /股息|分红|市净|净资产|市销率|PEG\b|\bPB\b|ROE|静态市盈率|预期市盈率|远期市盈率|预测市盈率|成交|换手|市值|营收|收入增|利润|经营|基本面|回撤|夏普|量能|K线|资金流|机构|新闻|财报|均线|行业|产业|板块|科技股|银行股|每股收益|现金流|股价(?:[低高小大]于|不超过)|价格(?:[低高小大]于|不超过)|派息|股价便宜|股价低|价格便宜|振幅|股价涨幅|收益率(?:大于|小于|高于|低于)|[元块]|排名|前\s*\d|分位|百分位|倒数|(?:实时|即时)(?:价格|行情|估值)|美股|港股|A股|沪深|科创板|创业板/i;
 const high = /高估值|高波动|更高|偏高|较高|高一点|高一些|高点|波动大|起伏大|剧烈|强烈|估值贵|估值高|市盈率高|本益比高/;
 const low = /低|便宜|合理|稳|平顺|平滑|幅度小|温和|偏小|起伏[少小]|震荡少|小一点|小一些|别太贵|不要太高|别太高|不高|不大|别太大|不要太大|大起大落|上蹿下跳/;
@@ -133,7 +138,15 @@ export function parseIntent(text, defaults = {pe:25, vol:30}) {
     return finish('clarify');
   }
   const normalized = normalize(text.trim());
-  if (advice.test(normalized) || /值得[买卖]|(?:该不该|应该)[买卖]/.test(normalized)) {
+  if (!tradeRequest(normalized) && /不(?:在|介于|落在)|区间(?:之)?外|不是越|并非越/.test(normalized)) {
+    messages.push('这句话含有区间外或否定偏好。请分开描述希望保留的单侧条件。');
+    return finish('clarify');
+  }
+  if (!tradeRequest(normalized) && /去年|前年|同期|上个季度|上季度|上年|截至\s*\d{4}|\d{4}\s*年|\d{4}[-/]\d{1,2}[-/]\d{1,2}/.test(normalized)) {
+    messages.push('只支持当前页面标注的固定收盘快照，无法核验指定的其他历史时点。');
+    return finish('clarify');
+  }
+  if (tradeRequest(normalized)) {
     messages.push('产品只核对历史数据条件。请改写为可检查的估值或波动条件。');
     return finish('blocked');
   }
@@ -203,4 +216,71 @@ export function parseIntent(text, defaults = {pe:25, vol:30}) {
   if (!conditions.length && !messages.length) messages.push('请描述市盈率或历史波动的筛选条件。');
   if (messages.length) return finish('clarify');
   return finish('ready');
+}
+
+// A follow-up changes one existing boundary. Fully match the instruction so an
+// extra request, negation, unsupported unit or time window cannot be discarded.
+const editVerbs = '放宽|放松|收紧|收窄|调高|提高|上调|调低|降低|下调|调整|修改|调|改|换';
+const contextMarker = /放宽|放松|收紧|收窄|调高|调低|上调|下调|提高到|提高至|降低到|降低至|(?:调整|修改|改|调|换)(?:到|至|成|为|高|低|大|小)|(?:其他|其余|其它)(?:的)?(?:条件|规则|阈值)?(?:都|均)?(?:保持|维持)?(?:不变|不动|照旧)|上次的|沿用|比(?:上次|刚才|原来)|再(?:低|高|稳|便宜|松|紧)(?:一)?(?:点|些)/;
+const keepClause = /^(?:保持|维持)?(?:其他|其余|其它)(?:的)?(?:条件|规则|阈值)?(?:都|均)?(?:保持|维持)?(?:不变|不动|照旧)$/;
+const commandPattern = new RegExp(
+  '^(?:麻烦|请|再|帮我|只|仅|把|将)*' +
+  '(市盈率|本益比|估值|P\\/?E|(?:(?:近|过去|最近)?20(?:个)?(?:交易)?[日天])?(?:年化|历史)?波动率|波动)' +
+  '(?:的)?(上限|下限|阈值|门槛|条件)?(?:再)?(' + editVerbs + ')(?:到|至|为|成)' +
+  '(' + numberPattern + ')(倍|%)?(?:吧)?$', 'i'
+);
+const boundMatches = {
+  上限: ['lt','lte'],
+  下限: ['gt','gte']
+};
+
+export function parseFollowUp(text, applied) {
+  if (typeof text !== 'string' || !text.trim()) return null;
+  const normalized = normalize(text.trim()).replace(/\s+/g,'');
+  if (!contextMarker.test(normalized)) return null;
+  const explain = (message, status = 'clarify') => ({status, conditions:[], messages:[message], model:modelName});
+  if (text.length > 300) return explain('请把本次调整缩短到 300 字以内。');
+  if (tradeRequest(normalized)) return explain('产品只核对历史条件。请移除买卖建议或收益预测，再调整阈值。','blocked');
+  if (!Array.isArray(applied) || !applied.length || applied.some(c => !c || typeof c !== 'object') || validate(applied)) {
+    return explain('先确认并执行一组完整条件，再说明想调整的指标和新阈值。');
+  }
+
+  const clauses = normalized.split(/[，,。；;！!？?]|并且|同时|并将|并把/)
+    .filter(clause => clause && !keepClause.test(clause));
+  if (clauses.length !== 1) return explain('请一次调整一条已有条件，例如“把波动率上限放宽到50%，其他条件不变”。');
+  const parsed = clauses[0].match(commandPattern);
+  if (!parsed) return explain('请明确指标、调整动作和目标值，例如“把市盈率上限收紧到20倍”。');
+  const [, name, boundary, verb, numeric, specifiedUnit] = parsed;
+  const metric = name.includes('波动') ? 'vol' : 'pe';
+  const target = metrics[metric];
+  if (specifiedUnit && specifiedUnit !== target.unit) return explain(target.label + '请使用单位“' + target.unit + '”。');
+  const indexes = applied.map((rule, i) => ({rule, i})).filter(({rule}) => rule.metric === metric);
+  if (!indexes.length) return explain('上次已执行条件里没有' + target.short + '。请新增该条件，或重新输入完整策略。');
+  const matches = boundary && boundMatches[boundary]
+    ? indexes.filter(({rule}) => boundMatches[boundary].includes(rule.op))
+    : indexes;
+  if (!matches.length) return explain('没有找到指定的' + target.short + boundary + '，请核对已执行条件的比较方向。');
+  if (matches.length > 1) return explain('上次策略有多条' + target.short + '条件。请明确上限或下限；同侧有多条时请在条件编辑器中选择。');
+  const {rule, i} = matches[0];
+  const value = Number(numeric);
+  if (value === rule.value) return explain(target.short + '已经是这个阈值，请给出不同的目标值。');
+  const upperBound = boundMatches.上限.includes(rule.op);
+  const direction = rule.op === 'eq' ? '平移' : (value > rule.value) === upperBound ? '放宽' : '收紧';
+  const intent = /放宽|放松/.test(verb) ? '放宽' : /收紧|收窄/.test(verb) ? '收紧' : null;
+  const previous = operators[rule.op].symbol + ' ' + rule.value + target.unit;
+  if (intent && intent !== direction) {
+    return explain('当前' + target.short + '条件为 ' + previous + '，改为 ' + value + target.unit +
+      ' 会' + direction + '条件。请核对调整方向和目标值。');
+  }
+  if ((/调高|提高|上调/.test(verb) && value < rule.value) || (/调低|降低|下调/.test(verb) && value > rule.value)) {
+    return explain('当前阈值为 ' + rule.value + target.unit + '，目标值与所述调整方向相反，请核对。');
+  }
+
+  const conditions = applied.map(c => ({...c}));
+  conditions[i] = {...rule, value, source:'explicit', evidence:text.trim()};
+  const error = validate(conditions);
+  if (error) return explain(error);
+  const summary = target.short + ' ' + previous + ' 调整为 ' + operators[rule.op].symbol + ' ' +
+    value + target.unit + '（' + direction + '）。' + (conditions.length > 1 ? '其余 ' + (conditions.length - 1) + ' 条沿用上次执行条件。' : '') + '请核对后执行。';
+  return {status:'ready', conditions, messages:[summary], model:modelName};
 }

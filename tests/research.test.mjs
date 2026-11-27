@@ -1,0 +1,51 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {screen} from '../dist/engine.mjs';
+import {metricContext,nextBoundary,readStrategies,storeStrategy} from '../dist/research.mjs';
+import {companyQuestion} from '../dist/company.mjs';
+
+const {stocks}=JSON.parse(await readFile(new URL('../dist/data/snapshot.json',import.meta.url)));
+const rule=(metric,op,value)=>({metric,op,value});
+const base=[rule('pe','lte',25),rule('vol','lte',30)];
+test('单股问题绑定样本，按同一快照核验明确的条件',()=>{
+  const q=companyQuestion('台积电的市盈率低于25吗',stocks);
+  assert.equal(q.stock.code,'2330');assert.equal(screen([q.stock],q.rules)[0].state,'pass');
+  assert.equal(companyQuestion('统一超的市盈率是多少',stocks).stock.code,'2912');
+  assert.ok(companyQuestion('台积电的市盈率低于去年同期吗',stocks).error);
+  assert.equal(companyQuestion('想找低估值的股票',stocks),null);
+});
+test('单项覆盖使用有效样本，最近秩分位数来自实际数据',()=>{
+  const ctx=metricContext(stocks,base[0]);
+  assert.equal(ctx.total,18);assert.equal(ctx.valid,17);
+  assert.equal(ctx.matched,stocks.filter(s=>s.pe>0&&s.pe<=25).length);
+  assert.deepEqual(ctx.ranks.map(r=>r.value),[5,9,13].map(k=>stocks.filter(s=>s.pe>0).map(s=>s.pe).sort((a,b)=>a-b)[k-1]));
+});
+test('反事实分析仅改一个阈值，向外取整，实际复算所得名单',()=>{
+  const exact=screen(stocks,base), next=nextBoundary(exact,base,1);
+  assert.equal(next.value,45.29);assert.deepEqual(next.added.map(s=>s.code),['2801']);
+  const tighter=screen(stocks,[base[0],rule('vol','lte',next.value-0.01)]);
+  assert.equal(tighter.filter(r=>r.state==='pass').length,3);
+  assert.deepEqual(nextBoundary(exact,base,0).added.map(s=>s.code),['2412']);
+});
+test('严格边界、重复阈值与缺失项不能产生虚假新增',()=>{
+  const sample=[{code:'a',vol:25,pe:10},{code:'b',vol:25,pe:10},{code:'missing',vol:24,pe:null}];
+  const rs=[rule('vol','lt',21),rule('pe','gte',1)];
+  assert.equal(nextBoundary(screen(sample,rs),rs,0).value,25.01);
+  assert.deepEqual(nextBoundary(screen(sample,rs),rs,0).added.map(s=>s.code),['a','b']);
+  const strict=[rule('pe','gt',12)];
+  assert.equal(nextBoundary(screen(sample,strict),strict,0).value,9.99);
+  const equals=[rule('pe','eq',12)];assert.equal(nextBoundary(screen(sample,equals),equals,0),null);
+});
+test('保存的是条件快照，读取时略过损坏条目，各次保存互不覆盖',()=>{
+  const values=new Map();
+  const storage={get length(){return values.size;},key:i=>Array.from(values.keys())[i],getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v)};
+  const rules=[{...base[0],evidence:'私有输入片段'}];
+  storeStrategy(storage,'初始条件','2026-11-27',rules,'one');
+  rules[0].value=30;
+  storeStrategy(storage,'调整后','2026-11-27',rules,'two');
+  values.set('hengscreen.strategy.v1.broken','{');
+  assert.equal(readStrategies(storage).length,2);
+  assert.deepEqual(readStrategies(storage).find(x=>x.name==='初始条件').rules,[base[0]]);
+  assert.ok(![...values.values()].some(v=>v.includes('私有输入片段')));
+});

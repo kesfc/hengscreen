@@ -31,3 +31,15 @@ node scripts/verify-twse-data.mjs --online
 原始开放数据由金融监督管理委员会证券期货局／台湾证券交易所发布。本项目使用 2026 年「個股日成交資訊」及「個股日本益比、殖利率及股價淨值比（依代碼查詢）」的收盘数据，节选原始字段并自行计算波动率。[日成交数据说明](https://data.gov.tw/dataset/11549) · [本益比数据说明](https://data.gov.tw/dataset/11547) · [估值计算口径](https://www.twse.com.tw/zh/trading/historical/bwibbu.html)
 
 两份开放数据依政府資料開放授權條款第 1 版（Open Government Data License v1.0）发布，遵守该条款即可利用。本产品与原数据提供机构无隶属或背书关系。[授权全文](https://data.gov.tw/license)
+
+## A 股数据源核查（2026-11-27）
+
+本次核查关注两个实际交付条件：评审能匿名打开页面，以及公开代码仓库能一并提供用于复算的逐日行情和估值快照。
+
+| 服务 | 核查结果 |
+| --- | --- |
+| 扶摇金融数据 | 官方快速开始要求登录并签发 API Key。对示例中的贵州茅台快照接口发起一次无 Key 请求，得到 `Missing X-api-key`，数据字段为空。开发说明覆盖 A 股行情和估值；所查文档未明确授予向匿名访客展示及在公开仓库分发原始数据的权限。[接入流程](https://fuyao.aicubes.cn/docs/quickstart/) · [能力与权限](https://fuyao.aicubes.cn/docs/developer-tools/overview/) |
+| iFinD MCP | iFinD 的标准接入流程要求登录终端获得专属配置密钥，支持 A 股行情和估值。本次未取得该服务密钥，亦未查到适用于本项目两项发布用途的明确授权。[服务入口](https://mcp.51ifind.com/) · [iFinD 发布的接入说明](https://stock.10jqka.com.cn/20260312/c675239015.shtml) |
+| BaoStock | 官方 Python 客户端示例通过 `bs.login()` 获取会话，可查询 `close` 和 `peTTM`，示例未要求个人 Key。官网免责声明第 5 节限制网站内容的复制和传播，并区分第三方权利；本次未找到对原始行情记录作出公开分发授权的数据许可证。[客户端及字段示例](https://pypi.org/project/baostock/) · [网站免责声明](https://www.baostock.com/disclaimer) |
+
+因此，本版公开内置数据沿用已注明开放授权的 TWSE 样本。接入 A 股时，可按实际取得的服务权限，将“查询”“面向匿名访客展示”“随仓库再分发”三项分别核对。

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {parseIntent, findConflicts} from '../dist/nlp.mjs';
+import {parseIntent, parseFollowUp, findConflicts} from '../dist/nlp.mjs';
 import {classify} from '../dist/intent-features.mjs';
 import model from '../dist/intent-model.mjs';
 
@@ -80,4 +80,69 @@ test('独立语句探针覆盖相似度推理和拒识', () => {
     ['价格经常上下起伏少点','vol'], ['走势能平稳些的','vol'],
     ['高股息的公司','other'], ['净资产收益好','other'], ['梅花开了','other']
   ]) assert.equal(classify(query,model), expected, query);
+});
+
+const baseline = [
+  {metric:'pe',op:'lte',value:25,source:'suggested',evidence:'估值低一些'},
+  {metric:'vol',op:'lte',value:30,source:'manual',evidence:''}
+];
+
+test('上下文合成探针：草案保留上次策略、来源与严格运算符，并说明变化方向', () => {
+  const cases = [
+    ['波动率放宽到50%，其他条件不变',baseline,1,'lte',50,'放宽'],
+    ['把市盈率收紧到20倍',baseline,0,'lte',20,'收紧'],
+    ['請將本益比上限調整為二十二倍',baseline,0,'lte',22,'收紧'],
+    ['其他规则照旧，过去20个交易日年化波动率放松至百分之五十',baseline,1,'lte',50,'放宽'],
+    ['把PE下限放宽到十倍',[{metric:'pe',op:'gt',value:15}],0,'gt',10,'放宽'],
+    ['把PE下限收紧到二十五倍',[{metric:'pe',op:'gte',value:15}],0,'gte',25,'收紧'],
+    ['波动率上限调低到25%',[{metric:'vol',op:'lt',value:30}],0,'lt',25,'收紧'],
+    ['波动率改为40%',[{metric:'vol',op:'eq',value:30}],0,'eq',40,'平移'],
+    ['把市盈率上限放宽至30倍',[{metric:'pe',op:'gt',value:10},baseline[0]],1,'lte',30,'放宽']
+  ];
+  for (const [query,old,index,op,value,direction] of cases) {
+    const before = structuredClone(old);
+    const result = parseFollowUp(query,old);
+    assert.equal(result?.status,'ready',query);
+    assert.deepEqual([result.conditions[index].op,result.conditions[index].value,result.conditions[index].source],[op,value,'explicit'],query);
+    assert.match(result.messages[0],new RegExp(direction));
+    assert.equal(result.conditions.length,old.length);
+    for (let i=0;i<old.length;i++) {
+      assert.notEqual(result.conditions[i],old[i]);
+      if(i!==index) assert.deepEqual(result.conditions[i],old[i]);
+    }
+    assert.deepEqual(old,before);
+  }
+});
+test('上下文合成探针：未执行、指代不清、方向冲突、重复边界与额外要求均停下来询问', () => {
+  const cases = [
+    ['波动率放宽到50%',null],['市盈率收紧到20倍',[]],
+    ['波动率放宽到20%',baseline],['把市盈率收紧到35倍',baseline],
+    ['波动率调高到25%',baseline],['把市盈率调低到35倍',baseline],
+    ['市盈率阈值调整到25倍',baseline],['把它放宽到50%',baseline],
+    ['波动率放宽一点',baseline],['波动率放宽到50倍',baseline],
+    ['波动率放宽到50%，再加上分红高',baseline],['波动率放宽到50%，市盈率收紧到20',baseline],
+    ['市盈率收紧到20倍', [baseline[1]]],
+    ['市盈率放宽到30倍', [baseline[0],{metric:'pe',op:'gt',value:10}]],
+    ['市盈率上限放宽到30倍', [baseline[0],{metric:'pe',op:'lt',value:22}]],
+    ['市盈率下限放宽到20倍',baseline],
+    ['市盈率下限收紧到30倍',[baseline[0],{metric:'pe',op:'gt',value:10}]],
+    ['波动率收紧到40%',[{metric:'vol',op:'eq',value:30}]],
+    ['改为风险低',baseline],['市盈率调为-20倍',baseline],['其他条件不变',baseline],
+    ['60日波动率放宽到50%',baseline],['不想把波动率放宽到50%',baseline],
+    ['波动率再低一点',baseline],['沿用上次的估值',baseline]
+  ];
+  for (const [query,old] of cases) {
+    const result=parseFollowUp(query,old);
+    assert.equal(result?.status,'clarify',query);
+    assert.deepEqual(result.conditions,[],query);
+    assert.ok(result.messages[0],query);
+  }
+});
+test('上下文合成探针：沿用交易建议拦截，让新策略走普通解析', () => {
+  for (const query of ['把波动率放宽到50%，帮我推荐买入','市盈率改到20倍，哪些股票值得买']) {
+    assert.equal(parseFollowUp(query,baseline)?.status,'blocked',query);
+  }
+  for (const query of ['估值低一些，走势稳一点','市盈率低于20倍','波动率不超过30%','',null]) {
+    assert.equal(parseFollowUp(query,baseline),null,query);
+  }
 });
