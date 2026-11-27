@@ -43,3 +43,9 @@ node scripts/verify-twse-data.mjs --online
 | BaoStock | 官方 Python 客户端示例通过 `bs.login()` 获取会话，可查询 `close` 和 `peTTM`，示例未要求个人 Key。官网免责声明第 5 节限制网站内容的复制和传播，并区分第三方权利；本次未找到对原始行情记录作出公开分发授权的数据许可证。[客户端及字段示例](https://pypi.org/project/baostock/) · [网站免责声明](https://www.baostock.com/disclaimer) |
 
 因此，本版公开内置数据沿用已注明开放授权的 TWSE 样本。接入 A 股时，可按实际取得的服务权限，将“查询”“面向匿名访客展示”“随仓库再分发”三项分别核对。
+
+## 月营收来源与复算
+
+台湾证券交易所的上市公司 2026 年 10 月营收汇总表于 2026-11-17 出表，早于行情快照日期。归档保留固定池 18 家公司的当月和上年同月营业收入（千新台币）、官方同比百分数与公司备注。“营收同比”按（当月收入 − 上年同月收入）÷ 上年同月收入 × 100 计算。每股分别核对交易所 JSON 和 CSV 的源字段，再用两期数据复算官方同比。银行、金控与实业公司的收入构成有差异，查看单月同比时应同时看公司披露备注。[开放数据集与许可说明](https://data.gov.tw/dataset/18420) · [交易所 JSON](https://openapi.twse.com.tw/v1/opendata/t187ap05_L) · [官方 CSV](https://mopsfin.twse.com.tw/opendata/t187ap05_L.csv)
+
+离线运行 node --test tests/revenue.test.mjs 可复算本次快照。如官方滚动接口仍提供上述报告期，可在 PowerShell 运行 ./scripts/collect-revenue.ps1 双格式重取。接口变更报告期时，脚本保留仓库内历史文件。披露表与行情文件分别加载，缺失月营收时相关条件显示待核验，其他指标仍可独立使用。

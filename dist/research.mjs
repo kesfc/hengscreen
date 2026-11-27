@@ -1,7 +1,7 @@
-import {difference, metrics, operators, screen, validate} from './engine.mjs';
+import {difference, usableValue, operators, screen, validate} from './engine.mjs';
 
 export function metricContext(stocks, rule) {
-  const values=stocks.map(s=>s[rule.metric]).filter(n=>Number.isFinite(n)&&(rule.metric==='pe'?n>0:n>=0)).sort((a,b)=>a-b);
+  const values=stocks.map(s=>s[rule.metric]).filter(n=>usableValue(rule.metric,n)).sort((a,b)=>a-b);
   const ranks=[25,50,75].map(percent=>{
     const value=values[Math.ceil(values.length*percent/100)-1];
     return {percent,value,displayValue:Number.isFinite(value)?Number(value.toFixed(2)):null};
