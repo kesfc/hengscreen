@@ -1,5 +1,7 @@
 import { metrics, operators, screen, validate, difference, checkSnapshot } from './engine.mjs';
-import { parseIntent } from './nlp.mjs';
+import { parseIntent, parseFollowUp } from './nlp.mjs';
+import { metricContext, nextBoundary, readStrategies, storeStrategy } from './research.mjs';
+import { companyQuestion } from './company.mjs';
 
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, x => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
@@ -70,14 +72,53 @@ function syncRun() {
     btn.onclick=()=>{blocking=false;needsAcknowledgment=false;pendingMessage='已确认仅使用下列条件。';renderCards();};
     $('message').append(' ',btn);
   }
+  drawPreview();
+}
+function drawPreview() {
+  const panel=$('preview');
+  panel.replaceChildren();
+  for(const hint of document.querySelectorAll('[data-coverage]')){
+    const c=draft[Number(hint.dataset.coverage)];
+    const info=metricContext(data.stocks,c);
+    hint.textContent=Number.isFinite(c.value)?'单看此项：'+info.matched+' / '+info.valid+' 只有效样本符合'+(info.total>info.valid?'，'+(info.total-info.valid)+' 只缺数据':'')+'。':'请先填写阈值。';
+  }
+  if($('run').disabled||!data) return;
+  const rows=screen(data.stocks,draft);
+  const n=rows.filter(r=>r.state==='pass').length;
+  const missing=rows.filter(r=>r.state==='unknown').length;
+  const diff=hasRun?difference(results,rows):[];
+  const changes=diff.map(d=>(d.kind==='added'?'＋':'−')+d.current.stock.name);
+  panel.innerHTML='<div class="pre-head"><strong>草案预览</strong><span>入选 <b>'+n+'</b> / '+rows.length+' 只 · 待核验 '+missing+' 只</span></div>'+
+    (hasRun?'<div class="draft-diff">'+(changes.length?'相对上次执行：'+esc(changes.join('、')):'与上次执行的入选名单一致。')+'</div>':'');
+  if(hasRun&&draft.length && !changes.length) {
+    const options=draft.map((c,i)=>({rule:c,i,next:nextBoundary(rows,draft,i)})).filter(x=>x.next?.added.length);
+    if(options.length){
+      const list=options.map(({rule,i,next})=>'<button class="scenario" data-relax="'+i+'" data-value="'+next.value+'">'+metrics[rule.metric].short+' '+esc(operators[rule.op].symbol)+' '+next.value+metrics[rule.metric].unit+' · 可新增 '+esc(next.added.map(s=>s.name).join('、'))+'</button>').join('');
+      panel.insertAdjacentHTML('beforeend','<details class="sensitivity"><summary>只放宽一项，下一个入选的是谁？</summary><p>保持其他条件不变。以下是可用两位小数输入的最近边界，点选后可预览。</p>'+list+'</details>');
+    }
+  }
+}
+function referenceControls(c,i) {
+  const info=metricContext(data.stocks,c);
+  const options=info.ranks.filter(r=>r.displayValue!==null).map(r=>'<button class="rank" data-rank="'+i+'" data-value="'+r.displayValue+'">'+(r.percent===50?'中位数':'P'+r.percent)+' '+r.displayValue+metrics[c.metric].unit+'</button>').join('');
+  return '<div class="reference"><div data-coverage="'+i+'"></div><details><summary>用样本分位数选阈值</summary><p>'+(c.source==='suggested'?'当前数值是演示起点。':'')+'按有效样本从低到高排列，取相应位置的观察值，四舍五入到两位。点选替换阈值。</p><div class="rank-list">'+options+'</div></details></div>';
 }
 function renderCards() {
   $('cards').innerHTML = draft.map((c,i)=>'<div class="card"><div class="card-top"><label class="card-label"><select aria-label="条件 '+(i+1)+' 指标" data-i="'+i+'" data-field="metric">'+Object.entries(metrics).map(([k,m])=>'<option value="'+k+'" '+(k===c.metric?'selected':'')+'>'+m.label+'</option>').join('')+'</select><span class="badge">'+({explicit:'原文数值',suggested:'待确认建议',manual:'手动条件'}[c.source]||'待确认')+'</span></label><button class="remove" data-remove="'+i+'" aria-label="移除条件 '+(i+1)+'">×</button></div><div class="control"><select aria-label="条件 '+(i+1)+' 比较方式" data-field="op" data-i="'+i+'">'+Object.entries(operators).map(([k,v])=>'<option value="'+k+'" '+(c.op===k?'selected':'')+'>'+v.name+' ('+esc(v.symbol)+')</option>').join('')+'</select><input aria-label="条件 '+(i+1)+' 阈值" data-field="value" data-i="'+i+'" type="number" min="0" step="any" value="'+htmlNumber(c.value)+'"><span>'+metrics[c.metric].unit+'</span></div><small>'+esc(c.evidence?'来自「'+c.evidence+'」':metrics[c.metric].definition)+'</small></div>').join('');
+  document.querySelectorAll('#cards .card').forEach((el,i)=>el.insertAdjacentHTML('beforeend',referenceControls(draft[i],i)));
   syncRun();
 }
 function parse() {
   parsedText=$('query').value.trim();
-  const p=parseIntent(parsedText);
+  const p=parseFollowUp(parsedText,hasRun?applied:[]) ?? parseIntent(parsedText);
+  const single=p.status==='blocked'?null:companyQuestion(parsedText,data.stocks);
+  if(single){
+    draft=[];blocking=true;needsAcknowledgment=false;
+    pendingMessage=single.error||'已按当前快照核对 '+single.stock.name+'。研究股票池时，请输入筛选条件。';
+    renderCards();
+    if(!single.error)showEvidence(screen([single.stock],single.rules)[0]);
+    return;
+  }
   draft=p.conditions.map(c=>({...c}));
   blocking=p.status==='blocked'||(p.status==='clarify' && !draft.length);
   needsAcknowledgment=p.status==='clarify' && draft.length>0;
@@ -99,7 +140,19 @@ $('addRule').onclick=()=>{
   if(draft.length>=8){pendingMessage='最多同时检查 8 个条件。';syncRun();return;}
   draft.push({metric:'pe',op:'lte',value:25,source:'manual'});modified();renderCards();
 };
-$('cards').onclick=e=>{const b=e.target.closest('[data-remove]');if(b){draft.splice(Number(b.dataset.remove),1);modified();renderCards();}};
+function replaceThreshold(i,value,why) {
+  draft[i]={...draft[i],value,source:'manual',evidence:why};
+  modified();renderCards();
+}
+$('cards').onclick=e=>{
+  const rank=e.target.closest('[data-rank]');
+  if(rank){replaceThreshold(Number(rank.dataset.rank),Number(rank.dataset.value),rank.textContent);return;}
+  const b=e.target.closest('[data-remove]');if(b){draft.splice(Number(b.dataset.remove),1);modified();renderCards();}
+};
+$('preview').onclick=e=>{
+  const b=e.target.closest('[data-relax]');
+  if(b)replaceThreshold(Number(b.dataset.relax),Number(b.dataset.value),'距当前条件最近的入选边界');
+};
 $('cards').addEventListener('input',e=>{
   const el=e.target,f=el.dataset.field;if(!f)return;const c=draft[+el.dataset.i];c[f]=f==='value'?(el.value===''?NaN:el.valueAsNumber):el.value;
   c.source='manual';c.evidence=''; el.closest('.card').querySelector('.badge').textContent='手动条件';el.closest('.card').querySelector('small').textContent=metrics[c.metric].definition;
@@ -116,6 +169,8 @@ $('run').onclick=()=>{
 function renderResults() {
   const labels=hasRun?{pass:'入选',fail:'排除',unknown:'待核验',all:'全部'}:{all:'全部样本'};
   $('resultTitle').textContent=hasRun?'筛选结果':'股票样本';
+  $('save').hidden=!hasRun;
+  $('continueRule').hidden=!hasRun;
   $('summary').textContent=hasRun?'已执行 · '+applied.map(describe).join('  且  '):'当前展示完整股票池。确认条件并执行后，可查看每只股票的入选或排除原因。';
   $('diff').innerHTML=previousLabel?(delta.length?'<details class="delta" open><summary>较上次新增 '+delta.filter(d=>d.kind==='added').length+' 只，移出 '+delta.filter(d=>d.kind==='removed').length+' 只</summary><small>上次条件：'+esc(previousLabel)+'</small><ul>'+delta.map(d=>'<li>'+esc(d.current.stock.name)+' · '+(d.kind==='added'?'新增，上次':'移出，本次')+'未通过的依据：'+esc((d.kind==='added'?d.past:d.current).checks.filter(c=>c.state!=='pass').map(checkLine).join('；'))+'</li>').join('')+'</ul></details>':'<div class="delta">与上次相比，入选名单无变化。</div>'):'';
   $('tabs').innerHTML=Object.entries(labels).map(([k,v])=>'<button data-tab="'+k+'" aria-pressed="'+(k===tab)+'">'+v+' '+(k==='all'?results.length:results.filter(r=>r.state===k).length)+'</button>').join('');
@@ -129,14 +184,51 @@ function renderResults() {
   $('compare').textContent='并排比较（'+compareCodes.length+'/2）';$('compare').disabled=compareCodes.length!==2;
 }
 $('tabs').onclick=e=>{const b=e.target.closest('[data-tab]');if(b){tab=b.dataset.tab;renderResults();}};
+$('continueRule').onclick=()=>{
+  const first=applied.find(c=>c.metric==='vol')??applied[0];
+  const target=Number((first.value+(first.metric==='vol'?20:5)).toFixed(2));
+  $('query').value=metrics[first.metric].short+'调整到'+target+metrics[first.metric].unit+'，其他条件不变';
+  syncRun();$('query').scrollIntoView({block:'center'});$('query').focus();$('query').select();
+};
 $('rows').onchange=e=>{const code=e.target.dataset.compare;if(!code)return;compareCodes=e.target.checked?[...compareCodes,code].slice(0,2):compareCodes.filter(c=>c!==code);renderResults();};
 function seriesTable(s){
   if(!Array.isArray(s.closes))return '';
   return '<details><summary>核对 '+s.closes.length+' 个交易日的收盘价</summary><table><thead><tr><th>交易日</th><th>收盘价（TWD）</th></tr></thead><tbody>'+s.closes.map(p=>'<tr><td>'+esc(p.date)+'</td><td>'+num(p.close)+'</td></tr>').join('')+'</tbody></table></details>';
 }
 $('rows').onclick=e=>{
-  const b=e.target.closest('[data-detail]');if(!b)return;const r=results.find(row=>row.stock.code===b.dataset.detail), s=r.stock;
+  const b=e.target.closest('[data-detail]');if(b)showEvidence(results.find(row=>row.stock.code===b.dataset.detail));
+};
+function showEvidence(r){
+  const s=r.stock;
   openModal(s.name+' · '+s.code,'<p>'+esc(s.sector)+' · '+esc(data.asOf)+' 收盘 · '+esc(data.market)+'</p><dl><dt>市盈率</dt><dd>'+num(s.pe)+(s.pe==null?'':' 倍')+'</dd><dt>年化波动率</dt><dd>'+num(s.vol)+(s.vol==null?'':'%')+'</dd><dt>收盘价</dt><dd>'+num(s.close)+' TWD</dd></dl><h3>逐项核验</h3>'+(r.checks.length?r.checks.map(c=>'<div class="evidence '+c.state+'"><b>'+stateText[c.state]+'</b> · '+esc(checkLine(c))+'</div>').join(''):'<p>尚未执行筛选。</p>')+'<h3>数据证据</h3><p>交易所原始本益比字段：'+esc(s.rawPe??'缺失')+'。波动率以未舍入数值比较（'+(s.vol==null?'缺失':esc(String(s.vol))+'%')+'）。</p>'+seriesTable(s)+'<p>'+[sourceLink(s.valuationUrl,'本益比原始记录'),...(s.sourceUrls||[s.sourceUrl]).map((url,i)=>sourceLink(url,'收盘记录 '+(i+1)))].join(' · ')+'</p>');
+};
+function shelf(message=''){
+  let entries;
+  try{entries=readStrategies(localStorage);}
+  catch{openModal('我的策略','<p>浏览器未开放本地存储。你仍然可以在本页筛选和比较股票。</p>');return;}
+  const cards=entries.map((s,i)=>'<article class="saved"><strong>'+esc(s.name)+'</strong><p>'+esc(s.rules.map(describe).join('，'))+'</p><small>保存时的快照 '+esc(s.snapshot)+'</small><div><button class="outline" data-restore="'+i+'">载入草案</button></div></article>').join('');
+  openModal('我的策略','<p>'+esc(message||'策略保存在当前浏览器，仅记录名称、筛选条件与快照日期。')+'</p>'+(cards||'<p>还没有保存的策略。执行一次筛选后，在结果旁点击「保存策略」。</p>'));
+  for(const b of $('modalBody').querySelectorAll('[data-restore]')){
+    b.onclick=()=>{
+      const s=entries[Number(b.dataset.restore)];
+      draft=s.rules.map(c=>({...c,source:'manual',evidence:'已保存的策略'}));
+      parsedText=s.rules.map(describe).join('，');$('query').value=parsedText;
+      blocking=false;needsAcknowledgment=false;
+      pendingMessage='已载入「'+s.name+'」；保存时的快照为 '+s.snapshot+'，本次将按 '+data.asOf+' 的数据执行。';
+      $('modal').close();renderCards();$('cards').scrollIntoView({block:'center'});
+    };
+  }
+}
+$('library').onclick=()=>{if(data)shelf();else openModal('我的策略','<p>请先加载股票快照。</p>');};
+$('save').onclick=()=>{
+  if(!hasRun)return;
+  openModal('保存已执行策略','<p>'+esc(applied.map(describe).join('，'))+'</p><form id="saveForm"><label for="strategyName">策略名称</label><input required maxlength="60" id="strategyName" placeholder="例如：低估值与低波动"><p class="note">将本次已执行的条件保存在此浏览器。</p><button class="primary">保存到我的策略</button><p id="saveError" role="alert"></p></form>');
+  $('strategyName').focus();
+  $('saveForm').onsubmit=e=>{
+    e.preventDefault();
+    try{storeStrategy(localStorage,$('strategyName').value,data.asOf,applied);shelf('策略已保存，可在本浏览器再次载入。');}
+    catch(error){$('saveError').textContent=error.name==='Error'?error.message:'本地存储不可用，保存未完成。';}
+  };
 };
 $('compare').onclick=()=>{
   const selected=compareCodes.map(code=>results.find(r=>r.stock.code===code));
