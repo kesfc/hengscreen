@@ -7,11 +7,11 @@ const positive=x=>Number.isFinite(x)&&x>0;
 export function readAShare(raw){
   const dates=raw?.dates;
   if(raw?.schema!==1||raw.doi!=='10.5281/zenodo.22234132'||!Array.isArray(dates)||dates.length!==21||
-     dates.at(-1)!==raw.asOf||dates.some((v,i)=>!/^\d{4}-\d{2}-\d{2}$/.test(v)||(i&&v<=dates[i-1]))||
+     raw.asOf!=='2026-08-14'||dates[0]!=='2026-07-17'||dates.at(-1)!==raw.asOf||dates.some((v,i)=>!/^\d{4}-\d{2}-\d{2}$/.test(v)||(i&&v<=dates[i-1]))||
      !Array.isArray(raw.rows)||raw.archiveCount!==5385||raw.rows.length!==5384)throw Error('A 股归档的来源、窗口或行数异常');
   const seen=new Set();
   const stocks=raw.rows.map(r=>{
-    if(!/^\d{6}$/.test(r.code)||!['SH','SZ','BJ'].includes(r.exchange)||seen.has(r.code)||!Array.isArray(r.closes)||
+    if(!/^\d{6}$/.test(r.code)||!['SH','SZ','BJ'].includes(r.exchange)||r.sourceCode!==r.exchange.toLowerCase()+r.code||seen.has(r.code)||!Array.isArray(r.closes)||
        r.closes.length!==21||r.closes.some(x=>x!==null&&!positive(x))||(r.previousClose!==null&&!positive(r.previousClose)))throw Error('A 股行情字段异常 '+r.code);
     seen.add(r.code);
     const close=r.closes.at(-1),first=r.closes[0];
@@ -32,7 +32,7 @@ export function readAShare(raw){
 
 export function parseAShare(text,applied=[]){
   // Normalize an affirmative market prefix only. Never erase market exclusions.
-  const query=text.trim().replace(/^(?:(?:请|帮我|我想)?(?:找出|找|筛选|看看|选出|看))?\s*(?:沪深A股|A股)(?:市场)?(?:里面|中|里)?(?:的|，|,|：|:)?\s*/i,'')
+  const query=text.trim().replace(/^(?:(?:请|帮我|我想)?(?:找出|找|筛选|看看|选出|看))?\s*(?:沪深京A股|A股)(?:市场)?(?:里面|中|里)?(?:的|，|,|：|:)?\s*/i,'')
     .replace(/^(?:筛选|找出|帮我找|我想找)\s*/,'')
     .replace(/(?:的(?:A股|股票|公司)|的票)$/,'')
     .replace(/(?:近|过去|最近)\s*20\s*(?:个交易日|天|日)(?:的)?(?:价格)?(?:涨幅|涨跌幅)/g,'20日涨跌幅')
@@ -45,5 +45,6 @@ export function parseAShare(text,applied=[]){
   if(missing.length||p.proposal)messages.push('这份 A 股行情归档缺少'+[...new Set([...missing.map(c=>metrics[c.metric].short),...(p.proposal?['财务披露']:[])])].join('、')+'字段。');
   const choices=(p.choices??[]).map(q=>({...q,options:q.options.filter(([,m])=>aMetrics.includes(m))})).filter(q=>q.options.length);
   if((p.choices?.length??0)>choices.length)messages.push('这项要求需要财报或估值证据。可改查收盘价、历史涨跌或波动率。');
-  return {...p,conditions:filtered,proposal:null,choices,messages,status:missing.length||p.proposal||p.choices?.length?'clarify':p.status};
+  const canReviewFinancials=(missing.length>0||!!p.proposal)&&!/(?:[AB]\s*股|沪|深|京|台股|港股|美股|\d{6})/i.test(text)&&p.messages.length===0;
+  return {...p,canReviewFinancials,conditions:filtered,proposal:null,choices,messages,status:missing.length||p.proposal||p.choices?.length?'clarify':p.status};
 }

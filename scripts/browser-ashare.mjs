@@ -16,8 +16,24 @@ try{
   await $('workspace').waitFor();
   assert.equal(await $('marketCN').getAttribute('aria-current'),'page');
   assert.match(await $('poolTag').innerText(),/5,384/);
+  for(const text of ['今天波动率小于30%','沪深A股20日涨跌幅大于0%','只要主板低波动']){
+    await input(text);assert.ok(await $('run').isDisabled(),text);
+  }
+  const original='经营改善、估值合理、走势相对稳定';
+  await input(original);assert.ok(await $('run').isDisabled());
+  await page.getByRole('button',{name:'切换台股，用原句核验财报与行情'}).click();
+  await $('workspace').waitFor();assert.equal(await $('marketTW').getAttribute('aria-current'),'page');
+  assert.equal(await $('query').inputValue(),original);
+  await page.getByRole('button',{name:'采用营收同比 > 0%'}).click();await $('run').click();
+  assert.equal(await $('tabs').locator('[data-tab=pass]').innerText(),'入选 76');
+  await $('marketCN').click();await $('workspace').waitFor();
+  await input(original);await page.getByRole('button',{name:'仅按已识别条件筛 A 股'}).click();
+  await $('run').click();assert.match(await $('summary').innerText(),/波动率/);
+  assert.doesNotMatch(await $('summary').innerText(),/营收|市盈率/);
   await input('A股20日涨跌幅大于0%，波动率不超过30%');await $('run').click();
   assert.equal(await $('tabs').locator('[data-tab=pass]').innerText(),'入选 '+total(30));
+  await $('tabs').locator('[data-tab=fail]').click();await $('stockSearch').fill('老白干酒');
+  await $('rows').locator('[data-detail]').click();assert.match(await $('modalBody').innerText(),/30\.002%/);await $('close').click();
   await input('波动率放宽到40%，其他条件不变');await $('run').click();
   assert.equal(await $('tabs').locator('[data-tab=pass]').innerText(),'入选 '+total(40));
   await $('rows').locator('input').nth(0).check();await $('rows').locator('input').nth(1).check();await $('compare').click();

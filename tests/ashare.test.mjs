@@ -5,6 +5,15 @@ import {parseAShare,readAShare} from '../dist/ashare.mjs';
 import {screen} from '../dist/engine.mjs';
 const raw=JSON.parse(await readFile(new URL('../dist/data/ashare.json',import.meta.url),'utf8'));
 const {stocks,asOf}=readAShare(raw);
+test('实时要求、板块限制和跨市场核验均保留原意',()=>{
+  for(const q of ['今天波动率小于30%','最新波动率低于30%','只要主板低波动','沪深A股20日涨跌幅大于0%']){
+    const result=parseAShare(q);assert.equal(result.status,'clarify',q);assert.equal(result.conditions.length,0,q);
+  }
+  assert.equal(parseAShare('沪深京A股20日涨跌幅大于0%').status,'ready');
+  assert.equal(parseAShare('今天肯定赚钱的股票').status,'blocked');
+  assert.equal(parseAShare('经营改善、估值合理、走势相对稳定').canReviewFinancials,true);
+  assert.equal(parseAShare('A股市盈率低于20倍').canReviewFinancials,false);
+});
 test('A 股档案来源、交易窗口、名称及逐股价格复算',()=>{
   assert.equal(asOf,'2026-08-14');assert.equal(stocks.length,5384);
   assert.equal(stocks.find(s=>s.code==='600519').name,'贵州茅台');
