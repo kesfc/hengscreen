@@ -110,6 +110,7 @@ export function findConflicts(conditions) {
 
 const advice = /(?:推荐|建议|告诉我|帮我|替我|应该|该|值得|适合)(?:.{0,8})(?:买入|卖出|买哪|卖哪|买什么|卖什么|抄底|买进|加仓|减仓)|(?:哪[只支个]|什么)(?:.{0,6})(?:值得买|该买|可以买|会涨|会跌)|(?:明天|明日|下周|下月|未来)(?:.{0,10})(?:会涨|会跌|必涨|必跌|涨多少|跌多少|能涨|涨停)|(?:预测|保证|承诺)(?:.{0,8})(?:收益|回报|涨跌|股价|上涨|下跌)|(?:可以|能不能|要不要|是否应该)[买卖].{0,8}(?:吗|呢|股票)|买入|卖出|稳赚|必涨|必跌|买卖建议|给我荐股/;
 function tradeRequest(text) {
+  if(/(?:必定|必然|肯定|保证|一定).{0,4}(?:翻倍|上涨|大涨|盈利|赚钱)/.test(text))return true;
   return /(?:能|可以|适合|值得|该|要不要)买(?:吗|么|呢|入)|(?:满仓)?买哪[只支个]|哪[只支个].{0,10}(?:能翻倍|能发财)|让我发财|会不会[涨跌]|未来.{0,8}[涨跌]最多|推荐.{0,8}(?:好股|股票)|想买.{0,4}好股票|肯定赚钱/.test(text) || advice.test(text) || /值得[买卖]|(?:该不该|应该)[买卖]/.test(text);
 }
 const unsupported = /股息|分红|市净|净资产|市销率|PEG\b|\bPB\b|ROE|静态市盈率|预期市盈率|远期市盈率|预测市盈率|成交|换手|市值|营收|收入增|利润|经营|基本面|回撤|夏普|量能|K线|资金流|机构|新闻|财报|均线|行业|产业|板块|科技股|银行股|每股收益|现金流|股价(?:[低高小大]于|不超过)|价格(?:[低高小大]于|不超过)|派息|股价便宜|股价低|价格便宜|振幅|股价涨幅|收益率(?:大于|小于|高于|低于)|[元块]|排名|前\s*\d|分位|百分位|倒数|(?:实时|即时)(?:价格|行情|估值)|美股|港股|A股|沪深|科创板|创业板/i;
@@ -146,6 +147,14 @@ export function parseIntent(text, defaults = {pe:25, vol:30}, classifier = class
     .replace(/(?:营收|营业收入)年增率/g,'营收同比');
   if (!tradeRequest(normalized) && /不(?:在|介于|落在)|区间(?:之)?外|不是越|并非越/.test(normalized)) {
     messages.push('这句话含有区间外或否定偏好。请分开描述希望保留的单侧条件。');
+    return finish('clarify');
+  }
+  if(!tradeRequest(normalized)&&/今天|今日|昨天|昨日|当下|现在|实时|即时|盘中|最新|本周|这周|本月/.test(normalized)){
+    messages.push('当前页面使用固定日期的历史快照。要核验页面所列时点，请去掉相对日期后重新解析。');
+    return finish('clarify');
+  }
+  if(!tradeRequest(normalized)&&/沪深(?!京)|沪市|深市|京市|上交所|深交所|北交所|主板|科创板|创业板|上证|深证/.test(normalized)){
+    messages.push('这句话指定了交易所、板块或指数范围。当前页面按所列股票池筛选；如接受整个股票池，请删去范围限制再执行。');
     return finish('clarify');
   }
   if (!tradeRequest(normalized) && /去年|前年|同期|上个季度|上季度|上年|截至\s*\d{4}|\d{4}\s*年|\d{4}[-/]\d{1,2}[-/]\d{1,2}/.test(normalized)) {
@@ -199,7 +208,8 @@ export function parseIntent(text, defaults = {pe:25, vol:30}, classifier = class
     }
     const earnings = evidence.match(/^(?:(?:基本)?每股(?:盈余|收益)|EPS)\s*(.*)$/i);
     const performance = evidence.match(/^(?:近|过去|最近)?20(?:个交易|交易)?日(?:价格)?涨跌幅\s*(.*)$/);
-    const price=evidence.match(/^(?:收盘价|股价|价格)\s*(.*)$/);
+    const price=evidence.match(/^收盘价\s*(.*)$/) ??
+      evidence.match(new RegExp('^(?:股价|价格)\\s*((?:'+comparatorPattern+'|[-+\\d]).*)$','i'));
     const daily=evidence.match(/^(?:当日|单日)涨跌幅\s*(.*)$/);
     if(earnings || performance || price || daily){
       const metric=earnings?'eps':price?'close':daily?'dayReturn':'periodReturn';

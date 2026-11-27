@@ -26,15 +26,34 @@ if(isCN){
   $('example').textContent='换个示例 ⟳';$('columnA').textContent='当日涨跌幅';$('columnB').textContent='20 日涨跌幅';
   document.querySelector('.plot-panel').hidden=true;
 }
+const handoffKey='hengscreen.tw.once';
+if(!isCN){
+  try{
+    const original=sessionStorage.getItem(handoffKey);
+    sessionStorage.removeItem(handoffKey);
+    if(original&&original.length<=300)$('query').value=original;
+  }catch{}
+}
 const stateText = {pass:'符合',fail:'未通过',unknown:'缺数据'};
 let fuyaoAvailable=false;
 let data, draft = [], applied = [], pendingMessage = '', parsedText = '', blocking = false, needsAcknowledgment = false, hasRun = false;
 let results = [], delta = [], tab = 'all', exampleIndex = 0, compareCodes = [], previousLabel = '';
 let page=0, focusedCode='', choiceQueue=[], profitQuestion=false, parseTimer, composing=false;
 const pageSize=12;
+let offerFinancialMarket=false;
 let growthProposal=null, otherIssues=false, revenueWarning='';
 function describe(c) { if(c.metric==='industry')return (c.op==='eq'?'保留':'排除')+industries[c.value]; return metrics[c.metric].short + ' ' + operators[c.op].symbol + ' ' + c.value + metrics[c.metric].unit; }
-function checkLine(c) { if(c.metric==='industry'&&Number.isFinite(c.actual))return '实际行业 '+industries[c.actual]+'，条件为'+describe(c); return c.state === 'unknown' ? metrics[c.metric].short + '缺少有效数据' : metrics[c.metric].short + ' ' + num(c.actual) + metrics[c.metric].unit + '，条件 ' + operators[c.op].symbol + ' ' + c.value + metrics[c.metric].unit; }
+function evidenceValue(c) {
+  const rounded=num(c.actual);
+  const agrees=value=>operators[c.op].test(value,c.value)===(c.state==='pass');
+  if(agrees(Number(rounded.replaceAll(',',''))))return rounded;
+  for(let digits=3;digits<=8;digits++){
+    const display=c.actual.toFixed(digits);
+    if(agrees(Number(display)))return display;
+  }
+  return String(c.actual);
+}
+function checkLine(c) { if(c.metric==='industry'&&Number.isFinite(c.actual))return '实际行业 '+industries[c.actual]+'，条件为'+describe(c); return c.state === 'unknown' ? metrics[c.metric].short + '缺少有效数据' : metrics[c.metric].short + ' ' + evidenceValue(c) + metrics[c.metric].unit + '，条件 ' + operators[c.op].symbol + ' ' + c.value + metrics[c.metric].unit; }
 function openModal(title, body) {
   $('modalBody').innerHTML = '<h2 id="dialogTitle">' + esc(title) + '</h2>' + body;
   $('modal').setAttribute('aria-labelledby','dialogTitle');
@@ -91,6 +110,14 @@ function syncRun() {
   const msg = changed ? '正在理解新输入。已执行的结果保留在右侧。' : (blocking ? pendingMessage : err || pendingMessage);
   $('message').textContent = msg;
   $('message').dataset.kind = (changed || blocking || err) ? 'warn' : '';
+  if(offerFinancialMarket&&!changed){
+    const move=document.createElement('button');move.className='outline';move.textContent='切换台股，用原句核验财报与行情';
+    move.onclick=()=>{
+      try{sessionStorage.setItem(handoffKey,parsedText);location.assign('?market=tw');}
+      catch{move.disabled=true;$('message').append(' 浏览器未开放会话存储。可手动切换台股，再输入原句。');}
+    };
+    $('message').append(' ',move);
+  }
   if(choiceQueue.length&&!changed&&!profitQuestion){
     const question=choiceQueue[0], box=document.createElement('div');box.className='clarification';
     box.textContent='“'+question.evidence+'”：'+question.prompt;
@@ -137,8 +164,8 @@ function syncRun() {
   }
   if (needsAcknowledgment && !choiceQueue.length && !profitQuestion && !changed && !err) {
     const btn=document.createElement('button');
-    btn.textContent=growthProposal?'仅用其他已识别条件':'确认采用下列条件';btn.className='outline';
-    btn.onclick=()=>{blocking=false;growthProposal=null;needsAcknowledgment=false;pendingMessage='已确认仅使用下列条件。';renderCards();};
+    btn.textContent=offerFinancialMarket?'仅按已识别条件筛 A 股':growthProposal?'仅用其他已识别条件':'确认采用下列条件';btn.className='outline';
+    btn.onclick=()=>{blocking=false;offerFinancialMarket=false;growthProposal=null;needsAcknowledgment=false;pendingMessage='已确认仅使用下列条件。';renderCards();};
     $('message').append(' ',btn);
   }
   drawPreview();
@@ -183,11 +210,12 @@ function parse() {
   clearTimeout(parseTimer); if(!data)return; $('parseState').textContent='已自动解析';
   parsedText=$('query').value.trim();
   const p=isCN?parseAShare(parsedText,hasRun?applied:[]):parseFollowUp(parsedText,hasRun?applied:[]) ?? parseIntent(parsedText);
+  offerFinancialMarket=!!p.canReviewFinancials;
   if(!isCN&&p.conditions.some(c=>!allowed.includes(c.metric))){p.conditions=p.conditions.filter(c=>allowed.includes(c.metric));p.status='clarify';p.messages.push('台股归档缺少对应行情字段。');}
   choiceQueue=[...(p.choices??[])];profitQuestion=!!p.profitQuestion; growthProposal=p.proposal??null;otherIssues=p.messages.length>0;
   const single=p.status==='blocked'?null:companyQuestion(parsedText,data.stocks);
   if(single){
-    draft=[];growthProposal=null;blocking=true;needsAcknowledgment=false;
+    offerFinancialMarket=false;draft=[];growthProposal=null;blocking=true;needsAcknowledgment=false;
     pendingMessage=single.error||'已按当前快照核对 '+single.stock.name+'。研究股票池时，请输入筛选条件。';
     renderCards();
     const missingNamed=isCN&&/市盈率|估值|市净率|股息率|营收|每股收益|每股盈余|EPS/i.test(parsedText);
@@ -373,7 +401,7 @@ function shelf(message=''){
       const s=entries[Number(b.dataset.restore)];
       draft=s.rules.map(c=>({...c,source:'manual',evidence:'已保存的策略'}));
       parsedText=s.rules.map(describe).join('，');$('query').value=parsedText;
-      blocking=false;growthProposal=null;choiceQueue=[];profitQuestion=false;needsAcknowledgment=false;
+      blocking=false;offerFinancialMarket=false;growthProposal=null;choiceQueue=[];profitQuestion=false;needsAcknowledgment=false;
       pendingMessage='已载入「'+s.name+'」；保存时的快照为 '+s.snapshot+'，本次将按 '+data.researchAsOf+' 的研究快照执行。';
       $('modal').close();renderCards();$('cards').scrollIntoView({block:'center'});
     };
