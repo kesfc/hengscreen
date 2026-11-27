@@ -12,7 +12,7 @@ export function metricContext(stocks, rule) {
 // A stock is reachable by changing a single bound only if every other check passes.
 export function nextBoundary(rows, rules, i) {
   const rule=rules[i];
-  if(rule.op==='eq') return null;
+  if(rule.metric==='industry'||rule.op==='eq') return null;
   const upper=['lt','lte'].includes(rule.op);
   const near=rows.filter(r=>r.checks[i].state==='fail'&&r.checks.every((c,j)=>i===j||c.state==='pass'))
     .map(r=>r.checks[i].actual).sort((a,b)=>upper?a-b:b-a)[0];
