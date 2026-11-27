@@ -1,5 +1,8 @@
 import {industries} from './industries.mjs';
 export const metrics = {
+  lastPrice:{label:'最新成交价',short:'最新成交价',unit:'元',definition:'扶摇快照 last_price，币种为人民币。'},
+  close:{label:'收盘价',short:'收盘价',unit:'元',definition:'数据源在指定研究日记录的收盘价，币种随市场标明。'},
+  dayReturn:{label:'当日涨跌幅',short:'当日涨跌幅',unit:'%',definition:'当日收盘价除以来源提供的同日前收盘价，减一后换算为百分数。'},
   industry:{label:'交易所行业',short:'行业',unit:'',definition:'台湾证交所上市公司基本资料的产业别代码。'},
   pb:{label:'市净率',short:'市净率',unit:'倍',definition:'同日交易所股价净值比，有效正值，单位为倍。'},
   divYield:{label:'历史股息率',short:'股息率',unit:'%',definition:'交易所当日公布的殖利率，采用原报表股利年度，以百分数计。'},
@@ -23,7 +26,7 @@ export function validate(conditions) {
     if (!Object.hasOwn(metrics, c.metric) || !Object.hasOwn(operators, c.op)) return '条件包含未支持的指标或比较方式。';
     if(c.metric==='industry' && (!['eq','neq'].includes(c.op)||!Object.hasOwn(industries,c.value)))return '请选择交易所行业与包含或排除。';
     if(c.metric!=='industry'&&c.op==='neq')return '该比较方式只用于排除行业。';
-    if (!Number.isFinite(c.value) || (['pe','vol','pb','divYield'].includes(c.metric) && c.value<0)) return '请输入有效阈值。市盈率和波动率阈值需为非负数。';
+    if (!Number.isFinite(c.value) || (['lastPrice','close','pe','vol','pb','divYield'].includes(c.metric) && c.value<0)) return '请输入有效阈值。市盈率和波动率阈值需为非负数。';
   }
   for (const key of Object.keys(metrics)) {
     const rules = conditions.filter(x => x.metric === key);
@@ -35,7 +38,7 @@ export function validate(conditions) {
     const suggestions=rules.filter(r=>r.source==='suggested');
     if(suggestions.some(r=>r.op==='gte')&&suggestions.some(r=>r.op==='lte'))return metrics[key].short+'同时要求偏高和偏低，请删除一边或手动明确数值范围。';
     // Intersect all constraint intervals, including the domain of the metric.
-    let low = ['pe','vol','pb','divYield'].includes(key)?0:-Infinity, openLow = ['pe','pb'].includes(key), high = Infinity, openHigh = false;
+    let low = ['lastPrice','close','pe','vol','pb','divYield'].includes(key)?0:-Infinity, openLow = ['lastPrice','close','pe','pb'].includes(key), high = Infinity, openHigh = false;
     for (const { op, value } of rules) {
       if (['gte','gt','eq'].includes(op)) {
         if (value > low) { low = value; openLow = op === 'gt'; }
@@ -83,5 +86,5 @@ export function checkSnapshot(data) {
   return data;
 }
 export function usableValue(metric,value) {
-  return Number.isFinite(value) && (!['pe','vol','pb','divYield'].includes(metric)||(['pe','pb'].includes(metric)?value>0:value>=0));
+  return Number.isFinite(value) && (!['lastPrice','close','pe','vol','pb','divYield'].includes(metric)||(['lastPrice','close','pe','pb'].includes(metric)?value>0:value>=0));
 }

@@ -1,4 +1,5 @@
 
+ .market-switch{display:flex;gap:3px;margin-top:12px}.market-switch a{padding:3px 12px;color:#44516a;border:1px solid #c4cbd8;font-weight:600}.market-switch a[aria-current=page]{color:#173fa5;background:#eef3ff;border-color:#6584ce}
 :root{--ink:#15202e;--muted:#546176;--line:#d7dce5;--accent:#1748bc;color:var(--ink);background:white;font:14px/1.55 Inter,"Microsoft YaHei",system-ui,sans-serif}
 .wrap{max-width:1600px;width:calc(100% - 56px)}.nav{height:58px;justify-content:flex-start}.nav nav{align-self:stretch;gap:25px}.nav nav>*{display:flex;align-items:center;border-bottom:3px solid transparent;padding:2px 0 0}.nav .active{border-color:var(--accent);font-weight:700;color:var(--ink)}.brand{margin-right:20px;gap:8px}.brand strong{font-size:22px}.asof{border:0;margin-left:auto;font-size:12px;font-variant-numeric:tabular-nums}.link,nav a,a,.detail{color:var(--accent)}
 #workspace:not([hidden]){display:grid;grid-template-columns:minmax(258px,26%) minmax(0,1fr)}.filters{padding:22px 20px 25px 0;border-right:1px solid var(--line)}.analysis{min-width:0;padding:22px 0 25px 22px}

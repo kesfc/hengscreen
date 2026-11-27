@@ -199,10 +199,12 @@ export function parseIntent(text, defaults = {pe:25, vol:30}, classifier = class
     }
     const earnings = evidence.match(/^(?:(?:基本)?每股(?:盈余|收益)|EPS)\s*(.*)$/i);
     const performance = evidence.match(/^(?:近|过去|最近)?20(?:个交易|交易)?日(?:价格)?涨跌幅\s*(.*)$/);
-    if(earnings || performance){
-      const metric=earnings?'eps':'periodReturn';
-      const suffix=(earnings??performance)[1].trim();
-      const numeric=new RegExp('^('+comparatorPattern+')\\s*('+numberPattern+')\\s*('+(earnings?'元':'%')+')?$','i').exec(suffix);
+    const price=evidence.match(/^(?:收盘价|股价|价格)\s*(.*)$/);
+    const daily=evidence.match(/^(?:当日|单日)涨跌幅\s*(.*)$/);
+    if(earnings || performance || price || daily){
+      const metric=earnings?'eps':price?'close':daily?'dayReturn':'periodReturn';
+      const suffix=(earnings??performance??price??daily)[1].trim();
+      const numeric=new RegExp('^('+comparatorPattern+')\\s*('+numberPattern+')\\s*('+(price||earnings?'元':'%')+')?$','i').exec(suffix);
       if(numeric)conditions.push({metric,op:comparatorMap.get(numeric[1]),value:Number(numeric[2]),source:'explicit',evidence});
       else if(/^为正$/.test(suffix))conditions.push({metric,op:'gt',value:0,source:'explicit',evidence});
       else messages.push('请写明'+metrics[metric].label+'的方向、数值及单位，例如“大于 0'+metrics[metric].unit+'”。');
@@ -288,7 +290,7 @@ const contextMarker = /放宽|放松|收紧|收窄|调高|调低|上调|下调|�
 const keepClause = /^(?:保持|维持)?(?:其他|其余|其它)(?:的)?(?:条件|规则|阈值)?(?:都|均)?(?:保持|维持)?(?:不变|不动|照旧)$/;
 const commandPattern = new RegExp(
   '^(?:麻烦|请|再|帮我|只|仅|把|将)*' +
-  '(市净率|股息率|基本每股盈余|每股收益|EPS|20日涨跌幅|营收同比|单月营收同比|市盈率|本益比|估值|P\\/?E|(?:(?:近|过去|最近)?20(?:个)?(?:交易)?[日天])?(?:年化|历史)?波动率|波动)' +
+  '(收盘价|当日涨跌幅|市净率|股息率|基本每股盈余|每股收益|EPS|20日涨跌幅|营收同比|单月营收同比|市盈率|本益比|估值|P\\/?E|(?:(?:近|过去|最近)?20(?:个)?(?:交易)?[日天])?(?:年化|历史)?波动率|波动)' +
   '(?:的)?(上限|下限|阈值|门槛|条件)?(?:再)?(' + editVerbs + ')(?:到|至|为|成)' +
   '(' + numberPattern + ')(元|倍|%)?(?:吧)?$', 'i'
 );
@@ -332,7 +334,7 @@ export function parseFollowUp(text, applied) {
   const parsed = clauses[0].match(commandPattern);
   if (!parsed) return explain('请明确指标、调整动作和目标值，例如“把市盈率上限收紧到20倍”。');
   const [, name, boundary, verb, numeric, specifiedUnit] = parsed;
-  const metric = name==='市净率'?'pb':name==='股息率'?'divYield':/盈余|每股收益|EPS/i.test(name)?'eps':name.includes('涨跌幅')?'periodReturn':name.includes('营收')?'growth':name.includes('波动')?'vol':'pe';
+  const metric = name==='收盘价'?'close':name==='当日涨跌幅'?'dayReturn':name==='市净率'?'pb':name==='股息率'?'divYield':/盈余|每股收益|EPS/i.test(name)?'eps':name.includes('涨跌幅')?'periodReturn':name.includes('营收')?'growth':name.includes('波动')?'vol':'pe';
   const target = metrics[metric];
   if (specifiedUnit && specifiedUnit !== target.unit) return explain(target.label + '请使用单位“' + target.unit + '”。');
   const indexes = applied.map((rule, i) => ({rule, i})).filter(({rule}) => rule.metric === metric);

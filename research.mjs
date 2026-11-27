@@ -43,10 +43,10 @@ export function readStrategies(storage) {
   }
   return entries.sort((a,b)=>b.savedAt.localeCompare(a.savedAt));
 }
-export function storeStrategy(storage,name,snapshot,rules,id=crypto.randomUUID()) {
+export function storeStrategy(storage,name,snapshot,rules,id=crypto.randomUUID(),market='tw') {
   const cleanName=name.trim().slice(0,60);
   if(!cleanName||rules.length>8||validate(rules)) throw Error('请填写名称并保存一组有效条件。');
-  const card={name:cleanName,snapshot,savedAt:new Date().toISOString(),rules:rules.map(({metric,op,value})=>({metric,op,value}))};
+  const card={name:cleanName,market,snapshot,savedAt:new Date().toISOString(),rules:rules.map(({metric,op,value})=>({metric,op,value}))};
   storage.setItem(prefix+id,JSON.stringify(card));
   return card;
 }
