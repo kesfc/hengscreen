@@ -1,0 +1,1981 @@
+{
+  "asOf": "2026-11-27",
+  "timezone": "Asia/Taipei",
+  "market": "台湾证券交易所",
+  "poolLabel": "台股研究样本",
+  "poolDefinition": "手工固定的 18 只台湾上市普通股，覆盖多个行业。行业为展示用中文分组，不代表官方行业分类。样本并非指数成分。",
+  "timeframe": {
+    "start": "2026-10-30",
+    "end": "2026-11-27",
+    "dates": [
+      "2026-10-30",
+      "2026-11-02",
+      "2026-11-03",
+      "2026-11-04",
+      "2026-11-05",
+      "2026-11-06",
+      "2026-11-09",
+      "2026-11-10",
+      "2026-11-11",
+      "2026-11-12",
+      "2026-11-13",
+      "2026-11-16",
+      "2026-11-17",
+      "2026-11-18",
+      "2026-11-19",
+      "2026-11-20",
+      "2026-11-23",
+      "2026-11-24",
+      "2026-11-25",
+      "2026-11-26",
+      "2026-11-27"
+    ],
+    "tradingDays": 20,
+    "annualization": 252
+  },
+  "methodology": {
+    "pe": "交易所公布的本益比（倍），采用最近已申报四季参考税后盈利。参考每股盈利非正时交易所不计算，以缺失显示。",
+    "vol": "同一交易日历的 21 个未复权收盘价得到 20 个日简单收益率。样本标准差（分母 19） × √252 × 100，单位为 %。除权息等公司行动可能影响该指标；结果为历史波动，不代表未来走势。",
+    "close": "当日未复权收盘价，单位为新台币／股。"
+  },
+  "source": "台湾证券交易所（TWSE）",
+  "attribution": "金融监督管理委员会证券期货局／台湾证券交易所，2026 年「個股日成交資訊」「個股日本益比、殖利率及股價淨值比」收盘数据。原始数据依政府資料開放授權條款第 1 版（Open Government Data License v1.0）发布。本产品节选收盘价和本益比，自行计算波动率。",
+  "urls": {
+    "priceDataset": "https://data.gov.tw/dataset/11549",
+    "valuationDataset": "https://data.gov.tw/dataset/11547",
+    "license": "https://data.gov.tw/license",
+    "valuationDefinition": "https://www.twse.com.tw/zh/trading/historical/bwibbu.html"
+  },
+  "calendarUrls": [
+    "https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?date=20261001&response=json",
+    "https://www.twse.com.tw/rwd/zh/afterTrading/FMTQIK?date=20261101&response=json"
+  ],
+  "stocks": [
+    {
+      "code": "1101",
+      "name": "台泥",
+      "sector": "水泥",
+      "pe": 71.57,
+      "vol": 32.678535634717306,
+      "close": 25.05,
+      "currency": "TWD",
+      "sourceUrl": "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261101&stockNo=1101&response=json",
+      "sourceUrls": [
+        "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261001&stockNo=1101&response=json",
+        "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261101&stockNo=1101&response=json"
+      ],
+      "valuationUrl": "https://www.twse.com.tw/rwd/zh/afterTrading/BWIBBU?date=20261101&stockNo=1101&response=json",
+      "closes": [
+        {
+          "date": "2026-10-30",
+          "close": 28.35
+        },
+        {
+          "date": "2026-11-02",
+          "close": 28.1
+        },
+        {
+          "date": "2026-11-03",
+          "close": 27.7
+        },
+        {
+          "date": "2026-11-04",
+          "close": 27.25
+        },
+        {
+          "date": "2026-11-05",
+          "close": 27.2
+        },
+        {
+          "date": "2026-11-06",
+          "close": 26.75
+        },
+        {
+          "date": "2026-11-09",
+          "close": 26.8
+        },
+        {
+          "date": "2026-11-10",
+          "close": 27.3
+        },
+        {
+          "date": "2026-11-11",
+          "close": 27.7
+        },
+        {
+          "date": "2026-11-12",
+          "close": 27.15
+        },
+        {
+          "date": "2026-11-13",
+          "close": 27.35
+        },
+        {
+          "date": "2026-11-16",
+          "close": 26.45
+        },
+        {
+          "date": "2026-11-17",
+          "close": 26.55
+        },
+        {
+          "date": "2026-11-18",
+          "close": 26.25
+        },
+        {
+          "date": "2026-11-19",
+          "close": 25.65
+        },
+        {
+          "date": "2026-11-20",
+          "close": 24.35
+        },
+        {
+          "date": "2026-11-23",
+          "close": 24.4
+        },
+        {
+          "date": "2026-11-24",
+          "close": 25.2
+        },
+        {
+          "date": "2026-11-25",
+          "close": 24.4
+        },
+        {
+          "date": "2026-11-26",
+          "close": 24.95
+        },
+        {
+          "date": "2026-11-27",
+          "close": 25.05
+        }
+      ],
+      "rawPe": "71.57",
+      "fiscalQuarter": "115/3",
+      "missing": {
+        "pe": null,
+        "vol": null
+      }
+    },
+    {
+      "code": "1216",
+      "name": "统一",
+      "sector": "食品",
+      "pe": 18.46,
+      "vol": 29.871417438401654,
+      "close": 77.9,
+      "currency": "TWD",
+      "sourceUrl": "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261101&stockNo=1216&response=json",
+      "sourceUrls": [
+        "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261001&stockNo=1216&response=json",
+        "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261101&stockNo=1216&response=json"
+      ],
+      "valuationUrl": "https://www.twse.com.tw/rwd/zh/afterTrading/BWIBBU?date=20261101&stockNo=1216&response=json",
+      "closes": [
+        {
+          "date": "2026-10-30",
+          "close": 80.2
+        },
+        {
+          "date": "2026-11-02",
+          "close": 80.6
+        },
+        {
+          "date": "2026-11-03",
+          "close": 81.1
+        },
+        {
+          "date": "2026-11-04",
+          "close": 80.9
+        },
+        {
+          "date": "2026-11-05",
+          "close": 80.9
+        },
+        {
+          "date": "2026-11-06",
+          "close": 76.8
+        },
+        {
+          "date": "2026-11-09",
+          "close": 76.7
+        },
+        {
+          "date": "2026-11-10",
+          "close": 75.5
+        },
+        {
+          "date": "2026-11-11",
+          "close": 76.8
+        },
+        {
+          "date": "2026-11-12",
+          "close": 77.9
+        },
+        {
+          "date": "2026-11-13",
+          "close": 78.3
+        },
+        {
+          "date": "2026-11-16",
+          "close": 78.5
+        },
+        {
+          "date": "2026-11-17",
+          "close": 79.2
+        },
+        {
+          "date": "2026-11-18",
+          "close": 78.8
+        },
+        {
+          "date": "2026-11-19",
+          "close": 78.7
+        },
+        {
+          "date": "2026-11-20",
+          "close": 75
+        },
+        {
+          "date": "2026-11-23",
+          "close": 75.5
+        },
+        {
+          "date": "2026-11-24",
+          "close": 77.4
+        },
+        {
+          "date": "2026-11-25",
+          "close": 78.7
+        },
+        {
+          "date": "2026-11-26",
+          "close": 78.5
+        },
+        {
+          "date": "2026-11-27",
+          "close": 77.9
+        }
+      ],
+      "rawPe": "18.46",
+      "fiscalQuarter": "115/3",
+      "missing": {
+        "pe": null,
+        "vol": null
+      }
+    },
+    {
+      "code": "1218",
+      "name": "泰山",
+      "sector": "食品",
+      "pe": null,
+      "vol": 32.23022945361244,
+      "close": 11.7,
+      "currency": "TWD",
+      "sourceUrl": "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261101&stockNo=1218&response=json",
+      "sourceUrls": [
+        "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261001&stockNo=1218&response=json",
+        "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261101&stockNo=1218&response=json"
+      ],
+      "valuationUrl": "https://www.twse.com.tw/rwd/zh/afterTrading/BWIBBU?date=20261101&stockNo=1218&response=json",
+      "closes": [
+        {
+          "date": "2026-10-30",
+          "close": 13.95
+        },
+        {
+          "date": "2026-11-02",
+          "close": 13.75
+        },
+        {
+          "date": "2026-11-03",
+          "close": 13.6
+        },
+        {
+          "date": "2026-11-04",
+          "close": 13.25
+        },
+        {
+          "date": "2026-11-05",
+          "close": 13.15
+        },
+        {
+          "date": "2026-11-06",
+          "close": 12.7
+        },
+        {
+          "date": "2026-11-09",
+          "close": 12.95
+        },
+        {
+          "date": "2026-11-10",
+          "close": 12.65
+        },
+        {
+          "date": "2026-11-11",
+          "close": 12.8
+        },
+        {
+          "date": "2026-11-12",
+          "close": 13
+        },
+        {
+          "date": "2026-11-13",
+          "close": 12.95
+        },
+        {
+          "date": "2026-11-16",
+          "close": 12.7
+        },
+        {
+          "date": "2026-11-17",
+          "close": 12.6
+        },
+        {
+          "date": "2026-11-18",
+          "close": 12.45
+        },
+        {
+          "date": "2026-11-19",
+          "close": 12.1
+        },
+        {
+          "date": "2026-11-20",
+          "close": 11.6
+        },
+        {
+          "date": "2026-11-23",
+          "close": 11.55
+        },
+        {
+          "date": "2026-11-24",
+          "close": 12
+        },
+        {
+          "date": "2026-11-25",
+          "close": 11.6
+        },
+        {
+          "date": "2026-11-26",
+          "close": 11.65
+        },
+        {
+          "date": "2026-11-27",
+          "close": 11.7
+        }
+      ],
+      "rawPe": "-",
+      "fiscalQuarter": "115/3",
+      "missing": {
+        "pe": "交易所未提供有效正本益比。参考每股盈利非正、数据不足等均可能导致此情形。",
+        "vol": null
+      }
+    },
+    {
+      "code": "1301",
+      "name": "台塑",
+      "sector": "塑料",
+      "pe": 22.77,
+      "vol": 79.31065640760305,
+      "close": 60.1,
+      "currency": "TWD",
+      "sourceUrl": "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261101&stockNo=1301&response=json",
+      "sourceUrls": [
+        "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261001&stockNo=1301&response=json",
+        "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261101&stockNo=1301&response=json"
+      ],
+      "valuationUrl": "https://www.twse.com.tw/rwd/zh/afterTrading/BWIBBU?date=20261101&stockNo=1301&response=json",
+      "closes": [
+        {
+          "date": "2026-10-30",
+          "close": 72.5
+        },
+        {
+          "date": "2026-11-02",
+          "close": 73.1
+        },
+        {
+          "date": "2026-11-03",
+          "close": 68.7
+        },
+        {
+          "date": "2026-11-04",
+          "close": 69.1
+        },
+        {
+          "date": "2026-11-05",
+          "close": 65.1
+        },
+        {
+          "date": "2026-11-06",
+          "close": 62.7
+        },
+        {
+          "date": "2026-11-09",
+          "close": 68.9
+        },
+        {
+          "date": "2026-11-10",
+          "close": 69.9
+        },
+        {
+          "date": "2026-11-11",
+          "close": 70.2
+        },
+        {
+          "date": "2026-11-12",
+          "close": 68.3
+        },
+        {
+          "date": "2026-11-13",
+          "close": 71.1
+        },
+        {
+          "date": "2026-11-16",
+          "close": 67
+        },
+        {
+          "date": "2026-11-17",
+          "close": 67.5
+        },
+        {
+          "date": "2026-11-18",
+          "close": 64.4
+        },
+        {
+          "date": "2026-11-19",
+          "close": 60.4
+        },
+        {
+          "date": "2026-11-20",
+          "close": 56.1
+        },
+        {
+          "date": "2026-11-23",
+          "close": 56.8
+        },
+        {
+          "date": "2026-11-24",
+          "close": 60.9
+        },
+        {
+          "date": "2026-11-25",
+          "close": 56.8
+        },
+        {
+          "date": "2026-11-26",
+          "close": 60.2
+        },
+        {
+          "date": "2026-11-27",
+          "close": 60.1
+        }
+      ],
+      "rawPe": "22.77",
+      "fiscalQuarter": "115/3",
+      "missing": {
+        "pe": null,
+        "vol": null
+      }
+    },
+    {
+      "code": "2002",
+      "name": "中钢",
+      "sector": "钢铁",
+      "pe": 431.25,
+      "vol": 25.7296236230926,
+      "close": 17.25,
+      "currency": "TWD",
+      "sourceUrl": "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261101&stockNo=2002&response=json",
+      "sourceUrls": [
+        "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261001&stockNo=2002&response=json",
+        "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261101&stockNo=2002&response=json"
+      ],
+      "valuationUrl": "https://www.twse.com.tw/rwd/zh/afterTrading/BWIBBU?date=20261101&stockNo=2002&response=json",
+      "closes": [
+        {
+          "date": "2026-10-30",
+          "close": 19.25
+        },
+        {
+          "date": "2026-11-02",
+          "close": 19.4
+        },
+        {
+          "date": "2026-11-03",
+          "close": 19.35
+        },
+        {
+          "date": "2026-11-04",
+          "close": 19.15
+        },
+        {
+          "date": "2026-11-05",
+          "close": 18.95
+        },
+        {
+          "date": "2026-11-06",
+          "close": 18.55
+        },
+        {
+          "date": "2026-11-09",
+          "close": 18.55
+        },
+        {
+          "date": "2026-11-10",
+          "close": 18.65
+        },
+        {
+          "date": "2026-11-11",
+          "close": 18.8
+        },
+        {
+          "date": "2026-11-12",
+          "close": 18.6
+        },
+        {
+          "date": "2026-11-13",
+          "close": 18.4
+        },
+        {
+          "date": "2026-11-16",
+          "close": 18
+        },
+        {
+          "date": "2026-11-17",
+          "close": 17.95
+        },
+        {
+          "date": "2026-11-18",
+          "close": 17.95
+        },
+        {
+          "date": "2026-11-19",
+          "close": 17.6
+        },
+        {
+          "date": "2026-11-20",
+          "close": 17.1
+        },
+        {
+          "date": "2026-11-23",
+          "close": 16.85
+        },
+        {
+          "date": "2026-11-24",
+          "close": 17.55
+        },
+        {
+          "date": "2026-11-25",
+          "close": 17.1
+        },
+        {
+          "date": "2026-11-26",
+          "close": 17.35
+        },
+        {
+          "date": "2026-11-27",
+          "close": 17.25
+        }
+      ],
+      "rawPe": "431.25",
+      "fiscalQuarter": "115/3",
+      "missing": {
+        "pe": null,
+        "vol": null
+      }
+    },
+    {
+      "code": "2303",
+      "name": "联电",
+      "sector": "半导体",
+      "pe": 12.92,
+      "vol": 91.6763751007743,
+      "close": 87.5,
+      "currency": "TWD",
+      "sourceUrl": "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261101&stockNo=2303&response=json",
+      "sourceUrls": [
+        "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261001&stockNo=2303&response=json",
+        "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261101&stockNo=2303&response=json"
+      ],
+      "valuationUrl": "https://www.twse.com.tw/rwd/zh/afterTrading/BWIBBU?date=20261101&stockNo=2303&response=json",
+      "closes": [
+        {
+          "date": "2026-10-30",
+          "close": 111.5
+        },
+        {
+          "date": "2026-11-02",
+          "close": 110
+        },
+        {
+          "date": "2026-11-03",
+          "close": 103
+        },
+        {
+          "date": "2026-11-04",
+          "close": 105.5
+        },
+        {
+          "date": "2026-11-05",
+          "close": 98.4
+        },
+        {
+          "date": "2026-11-06",
+          "close": 92
+        },
+        {
+          "date": "2026-11-09",
+          "close": 96.7
+        },
+        {
+          "date": "2026-11-10",
+          "close": 100.5
+        },
+        {
+          "date": "2026-11-11",
+          "close": 104
+        },
+        {
+          "date": "2026-11-12",
+          "close": 101
+        },
+        {
+          "date": "2026-11-13",
+          "close": 101.5
+        },
+        {
+          "date": "2026-11-16",
+          "close": 95.2
+        },
+        {
+          "date": "2026-11-17",
+          "close": 92.4
+        },
+        {
+          "date": "2026-11-18",
+          "close": 93
+        },
+        {
+          "date": "2026-11-19",
+          "close": 88.2
+        },
+        {
+          "date": "2026-11-20",
+          "close": 80.3
+        },
+        {
+          "date": "2026-11-23",
+          "close": 88.3
+        },
+        {
+          "date": "2026-11-24",
+          "close": 97.1
+        },
+        {
+          "date": "2026-11-25",
+          "close": 87.4
+        },
+        {
+          "date": "2026-11-26",
+          "close": 88.8
+        },
+        {
+          "date": "2026-11-27",
+          "close": 87.5
+        }
+      ],
+      "rawPe": "12.92",
+      "fiscalQuarter": "115/3",
+      "missing": {
+        "pe": null,
+        "vol": null
+      }
+    },
+    {
+      "code": "2308",
+      "name": "台达电",
+      "sector": "电子零组件",
+      "pe": 33.78,
+      "vol": 106.97033004138576,
+      "close": 1125,
+      "currency": "TWD",
+      "sourceUrl": "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261101&stockNo=2308&response=json",
+      "sourceUrls": [
+        "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261001&stockNo=2308&response=json",
+        "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261101&stockNo=2308&response=json"
+      ],
+      "valuationUrl": "https://www.twse.com.tw/rwd/zh/afterTrading/BWIBBU?date=20261101&stockNo=2308&response=json",
+      "closes": [
+        {
+          "date": "2026-10-30",
+          "close": 1335
+        },
+        {
+          "date": "2026-11-02",
+          "close": 1355
+        },
+        {
+          "date": "2026-11-03",
+          "close": 1270
+        },
+        {
+          "date": "2026-11-04",
+          "close": 1220
+        },
+        {
+          "date": "2026-11-05",
+          "close": 1130
+        },
+        {
+          "date": "2026-11-06",
+          "close": 1055
+        },
+        {
+          "date": "2026-11-09",
+          "close": 1160
+        },
+        {
+          "date": "2026-11-10",
+          "close": 1275
+        },
+        {
+          "date": "2026-11-11",
+          "close": 1295
+        },
+        {
+          "date": "2026-11-12",
+          "close": 1240
+        },
+        {
+          "date": "2026-11-13",
+          "close": 1240
+        },
+        {
+          "date": "2026-11-16",
+          "close": 1120
+        },
+        {
+          "date": "2026-11-17",
+          "close": 1055
+        },
+        {
+          "date": "2026-11-18",
+          "close": 1060
+        },
+        {
+          "date": "2026-11-19",
+          "close": 1000
+        },
+        {
+          "date": "2026-11-20",
+          "close": 900
+        },
+        {
+          "date": "2026-11-23",
+          "close": 990
+        },
+        {
+          "date": "2026-11-24",
+          "close": 1085
+        },
+        {
+          "date": "2026-11-25",
+          "close": 1055
+        },
+        {
+          "date": "2026-11-26",
+          "close": 1120
+        },
+        {
+          "date": "2026-11-27",
+          "close": 1125
+        }
+      ],
+      "rawPe": "33.78",
+      "fiscalQuarter": "115/3",
+      "missing": {
+        "pe": null,
+        "vol": null
+      }
+    },
+    {
+      "code": "2317",
+      "name": "鸿海",
+      "sector": "电子制造",
+      "pe": 13.25,
+      "vol": 72.34542681936831,
+      "close": 219,
+      "currency": "TWD",
+      "sourceUrl": "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261101&stockNo=2317&response=json",
+      "sourceUrls": [
+        "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261001&stockNo=2317&response=json",
+        "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261101&stockNo=2317&response=json"
+      ],
+      "valuationUrl": "https://www.twse.com.tw/rwd/zh/afterTrading/BWIBBU?date=20261101&stockNo=2317&response=json",
+      "closes": [
+        {
+          "date": "2026-10-30",
+          "close": 245.5
+        },
+        {
+          "date": "2026-11-02",
+          "close": 251
+        },
+        {
+          "date": "2026-11-03",
+          "close": 245.5
+        },
+        {
+          "date": "2026-11-04",
+          "close": 240
+        },
+        {
+          "date": "2026-11-05",
+          "close": 235
+        },
+        {
+          "date": "2026-11-06",
+          "close": 224.5
+        },
+        {
+          "date": "2026-11-09",
+          "close": 239
+        },
+        {
+          "date": "2026-11-10",
+          "close": 241.5
+        },
+        {
+          "date": "2026-11-11",
+          "close": 242
+        },
+        {
+          "date": "2026-11-12",
+          "close": 240
+        },
+        {
+          "date": "2026-11-13",
+          "close": 241
+        },
+        {
+          "date": "2026-11-16",
+          "close": 218.5
+        },
+        {
+          "date": "2026-11-17",
+          "close": 219
+        },
+        {
+          "date": "2026-11-18",
+          "close": 221
+        },
+        {
+          "date": "2026-11-19",
+          "close": 220.5
+        },
+        {
+          "date": "2026-11-20",
+          "close": 210
+        },
+        {
+          "date": "2026-11-23",
+          "close": 206
+        },
+        {
+          "date": "2026-11-24",
+          "close": 226.5
+        },
+        {
+          "date": "2026-11-25",
+          "close": 206.5
+        },
+        {
+          "date": "2026-11-26",
+          "close": 216.5
+        },
+        {
+          "date": "2026-11-27",
+          "close": 219
+        }
+      ],
+      "rawPe": "13.25",
+      "fiscalQuarter": "115/3",
+      "missing": {
+        "pe": null,
+        "vol": null
+      }
+    },
+    {
+      "code": "2330",
+      "name": "台积电",
+      "sector": "半导体",
+      "pe": 22.19,
+      "vol": 59.83655136269973,
+      "close": 2180,
+      "currency": "TWD",
+      "sourceUrl": "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261101&stockNo=2330&response=json",
+      "sourceUrls": [
+        "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261001&stockNo=2330&response=json",
+        "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261101&stockNo=2330&response=json"
+      ],
+      "valuationUrl": "https://www.twse.com.tw/rwd/zh/afterTrading/BWIBBU?date=20261101&stockNo=2330&response=json",
+      "closes": [
+        {
+          "date": "2026-10-30",
+          "close": 2370
+        },
+        {
+          "date": "2026-11-02",
+          "close": 2330
+        },
+        {
+          "date": "2026-11-03",
+          "close": 2295
+        },
+        {
+          "date": "2026-11-04",
+          "close": 2260
+        },
+        {
+          "date": "2026-11-05",
+          "close": 2240
+        },
+        {
+          "date": "2026-11-06",
+          "close": 2135
+        },
+        {
+          "date": "2026-11-09",
+          "close": 2235
+        },
+        {
+          "date": "2026-11-10",
+          "close": 2285
+        },
+        {
+          "date": "2026-11-11",
+          "close": 2395
+        },
+        {
+          "date": "2026-11-12",
+          "close": 2340
+        },
+        {
+          "date": "2026-11-13",
+          "close": 2350
+        },
+        {
+          "date": "2026-11-16",
+          "close": 2215
+        },
+        {
+          "date": "2026-11-17",
+          "close": 2170
+        },
+        {
+          "date": "2026-11-18",
+          "close": 2175
+        },
+        {
+          "date": "2026-11-19",
+          "close": 2100
+        },
+        {
+          "date": "2026-11-20",
+          "close": 2000
+        },
+        {
+          "date": "2026-11-23",
+          "close": 2030
+        },
+        {
+          "date": "2026-11-24",
+          "close": 2230
+        },
+        {
+          "date": "2026-11-25",
+          "close": 2150
+        },
+        {
+          "date": "2026-11-26",
+          "close": 2145
+        },
+        {
+          "date": "2026-11-27",
+          "close": 2180
+        }
+      ],
+      "rawPe": "22.19",
+      "fiscalQuarter": "115/3",
+      "missing": {
+        "pe": null,
+        "vol": null
+      }
+    },
+    {
+      "code": "2357",
+      "name": "华硕",
+      "sector": "电脑",
+      "pe": 9.59,
+      "vol": 55.14097738268385,
+      "close": 799,
+      "currency": "TWD",
+      "sourceUrl": "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261101&stockNo=2357&response=json",
+      "sourceUrls": [
+        "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261001&stockNo=2357&response=json",
+        "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261101&stockNo=2357&response=json"
+      ],
+      "valuationUrl": "https://www.twse.com.tw/rwd/zh/afterTrading/BWIBBU?date=20261101&stockNo=2357&response=json",
+      "closes": [
+        {
+          "date": "2026-10-30",
+          "close": 906
+        },
+        {
+          "date": "2026-11-02",
+          "close": 912
+        },
+        {
+          "date": "2026-11-03",
+          "close": 889
+        },
+        {
+          "date": "2026-11-04",
+          "close": 877
+        },
+        {
+          "date": "2026-11-05",
+          "close": 867
+        },
+        {
+          "date": "2026-11-06",
+          "close": 859
+        },
+        {
+          "date": "2026-11-09",
+          "close": 860
+        },
+        {
+          "date": "2026-11-10",
+          "close": 884
+        },
+        {
+          "date": "2026-11-11",
+          "close": 902
+        },
+        {
+          "date": "2026-11-12",
+          "close": 890
+        },
+        {
+          "date": "2026-11-13",
+          "close": 882
+        },
+        {
+          "date": "2026-11-16",
+          "close": 836
+        },
+        {
+          "date": "2026-11-17",
+          "close": 826
+        },
+        {
+          "date": "2026-11-18",
+          "close": 841
+        },
+        {
+          "date": "2026-11-19",
+          "close": 800
+        },
+        {
+          "date": "2026-11-20",
+          "close": 756
+        },
+        {
+          "date": "2026-11-23",
+          "close": 758
+        },
+        {
+          "date": "2026-11-24",
+          "close": 821
+        },
+        {
+          "date": "2026-11-25",
+          "close": 769
+        },
+        {
+          "date": "2026-11-26",
+          "close": 799
+        },
+        {
+          "date": "2026-11-27",
+          "close": 799
+        }
+      ],
+      "rawPe": "9.59",
+      "fiscalQuarter": "115/3",
+      "missing": {
+        "pe": null,
+        "vol": null
+      }
+    },
+    {
+      "code": "2412",
+      "name": "中华电",
+      "sector": "电信",
+      "pe": 30.37,
+      "vol": 19.286017649428853,
+      "close": 165.5,
+      "currency": "TWD",
+      "sourceUrl": "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261101&stockNo=2412&response=json",
+      "sourceUrls": [
+        "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261001&stockNo=2412&response=json",
+        "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261101&stockNo=2412&response=json"
+      ],
+      "valuationUrl": "https://www.twse.com.tw/rwd/zh/afterTrading/BWIBBU?date=20261101&stockNo=2412&response=json",
+      "closes": [
+        {
+          "date": "2026-10-30",
+          "close": 160
+        },
+        {
+          "date": "2026-11-02",
+          "close": 159.5
+        },
+        {
+          "date": "2026-11-03",
+          "close": 159
+        },
+        {
+          "date": "2026-11-04",
+          "close": 161.5
+        },
+        {
+          "date": "2026-11-05",
+          "close": 161.5
+        },
+        {
+          "date": "2026-11-06",
+          "close": 163.5
+        },
+        {
+          "date": "2026-11-09",
+          "close": 159
+        },
+        {
+          "date": "2026-11-10",
+          "close": 159.5
+        },
+        {
+          "date": "2026-11-11",
+          "close": 161
+        },
+        {
+          "date": "2026-11-12",
+          "close": 162
+        },
+        {
+          "date": "2026-11-13",
+          "close": 165
+        },
+        {
+          "date": "2026-11-16",
+          "close": 163.5
+        },
+        {
+          "date": "2026-11-17",
+          "close": 164.5
+        },
+        {
+          "date": "2026-11-18",
+          "close": 164.5
+        },
+        {
+          "date": "2026-11-19",
+          "close": 166
+        },
+        {
+          "date": "2026-11-20",
+          "close": 162.5
+        },
+        {
+          "date": "2026-11-23",
+          "close": 164.5
+        },
+        {
+          "date": "2026-11-24",
+          "close": 164.5
+        },
+        {
+          "date": "2026-11-25",
+          "close": 163.5
+        },
+        {
+          "date": "2026-11-26",
+          "close": 166.5
+        },
+        {
+          "date": "2026-11-27",
+          "close": 165.5
+        }
+      ],
+      "rawPe": "30.37",
+      "fiscalQuarter": "115/3",
+      "missing": {
+        "pe": null,
+        "vol": null
+      }
+    },
+    {
+      "code": "2454",
+      "name": "联发科",
+      "sector": "半导体",
+      "pe": 59.19,
+      "vol": 102.7289665177281,
+      "close": 3680,
+      "currency": "TWD",
+      "sourceUrl": "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261101&stockNo=2454&response=json",
+      "sourceUrls": [
+        "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261001&stockNo=2454&response=json",
+        "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261101&stockNo=2454&response=json"
+      ],
+      "valuationUrl": "https://www.twse.com.tw/rwd/zh/afterTrading/BWIBBU?date=20261101&stockNo=2454&response=json",
+      "closes": [
+        {
+          "date": "2026-10-30",
+          "close": 3915
+        },
+        {
+          "date": "2026-11-02",
+          "close": 3970
+        },
+        {
+          "date": "2026-11-03",
+          "close": 3675
+        },
+        {
+          "date": "2026-11-04",
+          "close": 3715
+        },
+        {
+          "date": "2026-11-05",
+          "close": 3460
+        },
+        {
+          "date": "2026-11-06",
+          "close": 3390
+        },
+        {
+          "date": "2026-11-09",
+          "close": 3725
+        },
+        {
+          "date": "2026-11-10",
+          "close": 3830
+        },
+        {
+          "date": "2026-11-11",
+          "close": 3990
+        },
+        {
+          "date": "2026-11-12",
+          "close": 3850
+        },
+        {
+          "date": "2026-11-13",
+          "close": 4120
+        },
+        {
+          "date": "2026-11-16",
+          "close": 3795
+        },
+        {
+          "date": "2026-11-17",
+          "close": 3840
+        },
+        {
+          "date": "2026-11-18",
+          "close": 3940
+        },
+        {
+          "date": "2026-11-19",
+          "close": 3720
+        },
+        {
+          "date": "2026-11-20",
+          "close": 3350
+        },
+        {
+          "date": "2026-11-23",
+          "close": 3685
+        },
+        {
+          "date": "2026-11-24",
+          "close": 4050
+        },
+        {
+          "date": "2026-11-25",
+          "close": 3645
+        },
+        {
+          "date": "2026-11-26",
+          "close": 3705
+        },
+        {
+          "date": "2026-11-27",
+          "close": 3680
+        }
+      ],
+      "rawPe": "59.19",
+      "fiscalQuarter": "115/3",
+      "missing": {
+        "pe": null,
+        "vol": null
+      }
+    },
+    {
+      "code": "2603",
+      "name": "长荣",
+      "sector": "航运",
+      "pe": 6.78,
+      "vol": 53.89319735728439,
+      "close": 249,
+      "currency": "TWD",
+      "sourceUrl": "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261101&stockNo=2603&response=json",
+      "sourceUrls": [
+        "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261001&stockNo=2603&response=json",
+        "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261101&stockNo=2603&response=json"
+      ],
+      "valuationUrl": "https://www.twse.com.tw/rwd/zh/afterTrading/BWIBBU?date=20261101&stockNo=2603&response=json",
+      "closes": [
+        {
+          "date": "2026-10-30",
+          "close": 271.5
+        },
+        {
+          "date": "2026-11-02",
+          "close": 274.5
+        },
+        {
+          "date": "2026-11-03",
+          "close": 266.5
+        },
+        {
+          "date": "2026-11-04",
+          "close": 268
+        },
+        {
+          "date": "2026-11-05",
+          "close": 259
+        },
+        {
+          "date": "2026-11-06",
+          "close": 246.5
+        },
+        {
+          "date": "2026-11-09",
+          "close": 245.5
+        },
+        {
+          "date": "2026-11-10",
+          "close": 255.5
+        },
+        {
+          "date": "2026-11-11",
+          "close": 257.5
+        },
+        {
+          "date": "2026-11-12",
+          "close": 251.5
+        },
+        {
+          "date": "2026-11-13",
+          "close": 257.5
+        },
+        {
+          "date": "2026-11-16",
+          "close": 257
+        },
+        {
+          "date": "2026-11-17",
+          "close": 256.5
+        },
+        {
+          "date": "2026-11-18",
+          "close": 257.5
+        },
+        {
+          "date": "2026-11-19",
+          "close": 247
+        },
+        {
+          "date": "2026-11-20",
+          "close": 233
+        },
+        {
+          "date": "2026-11-23",
+          "close": 234.5
+        },
+        {
+          "date": "2026-11-24",
+          "close": 257
+        },
+        {
+          "date": "2026-11-25",
+          "close": 252.5
+        },
+        {
+          "date": "2026-11-26",
+          "close": 254
+        },
+        {
+          "date": "2026-11-27",
+          "close": 249
+        }
+      ],
+      "rawPe": "6.78",
+      "fiscalQuarter": "115/3",
+      "missing": {
+        "pe": null,
+        "vol": null
+      }
+    },
+    {
+      "code": "2801",
+      "name": "彰银",
+      "sector": "金融",
+      "pe": 14.68,
+      "vol": 45.287955479058716,
+      "close": 25.55,
+      "currency": "TWD",
+      "sourceUrl": "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261101&stockNo=2801&response=json",
+      "sourceUrls": [
+        "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261001&stockNo=2801&response=json",
+        "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261101&stockNo=2801&response=json"
+      ],
+      "valuationUrl": "https://www.twse.com.tw/rwd/zh/afterTrading/BWIBBU?date=20261101&stockNo=2801&response=json",
+      "closes": [
+        {
+          "date": "2026-10-30",
+          "close": 30.7
+        },
+        {
+          "date": "2026-11-02",
+          "close": 30.85
+        },
+        {
+          "date": "2026-11-03",
+          "close": 29.7
+        },
+        {
+          "date": "2026-11-04",
+          "close": 29.35
+        },
+        {
+          "date": "2026-11-05",
+          "close": 28.7
+        },
+        {
+          "date": "2026-11-06",
+          "close": 27.9
+        },
+        {
+          "date": "2026-11-09",
+          "close": 28.15
+        },
+        {
+          "date": "2026-11-10",
+          "close": 27.65
+        },
+        {
+          "date": "2026-11-11",
+          "close": 28.3
+        },
+        {
+          "date": "2026-11-12",
+          "close": 28.4
+        },
+        {
+          "date": "2026-11-13",
+          "close": 29
+        },
+        {
+          "date": "2026-11-16",
+          "close": 28.4
+        },
+        {
+          "date": "2026-11-17",
+          "close": 28.15
+        },
+        {
+          "date": "2026-11-18",
+          "close": 27.55
+        },
+        {
+          "date": "2026-11-19",
+          "close": 26.9
+        },
+        {
+          "date": "2026-11-20",
+          "close": 25.4
+        },
+        {
+          "date": "2026-11-23",
+          "close": 25.1
+        },
+        {
+          "date": "2026-11-24",
+          "close": 26.8
+        },
+        {
+          "date": "2026-11-25",
+          "close": 25.3
+        },
+        {
+          "date": "2026-11-26",
+          "close": 25.7
+        },
+        {
+          "date": "2026-11-27",
+          "close": 25.55
+        }
+      ],
+      "rawPe": "14.68",
+      "fiscalQuarter": "115/3",
+      "missing": {
+        "pe": null,
+        "vol": null
+      }
+    },
+    {
+      "code": "2881",
+      "name": "富邦金",
+      "sector": "金融",
+      "pe": 13.08,
+      "vol": 69.13846633857908,
+      "close": 140,
+      "currency": "TWD",
+      "sourceUrl": "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261101&stockNo=2881&response=json",
+      "sourceUrls": [
+        "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261001&stockNo=2881&response=json",
+        "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261101&stockNo=2881&response=json"
+      ],
+      "valuationUrl": "https://www.twse.com.tw/rwd/zh/afterTrading/BWIBBU?date=20261101&stockNo=2881&response=json",
+      "closes": [
+        {
+          "date": "2026-10-30",
+          "close": 161.5
+        },
+        {
+          "date": "2026-11-02",
+          "close": 159.5
+        },
+        {
+          "date": "2026-11-03",
+          "close": 154
+        },
+        {
+          "date": "2026-11-04",
+          "close": 154.5
+        },
+        {
+          "date": "2026-11-05",
+          "close": 155.5
+        },
+        {
+          "date": "2026-11-06",
+          "close": 148
+        },
+        {
+          "date": "2026-11-09",
+          "close": 153.5
+        },
+        {
+          "date": "2026-11-10",
+          "close": 153
+        },
+        {
+          "date": "2026-11-11",
+          "close": 159.5
+        },
+        {
+          "date": "2026-11-12",
+          "close": 159
+        },
+        {
+          "date": "2026-11-13",
+          "close": 161.5
+        },
+        {
+          "date": "2026-11-16",
+          "close": 152
+        },
+        {
+          "date": "2026-11-17",
+          "close": 150.5
+        },
+        {
+          "date": "2026-11-18",
+          "close": 149
+        },
+        {
+          "date": "2026-11-19",
+          "close": 148
+        },
+        {
+          "date": "2026-11-20",
+          "close": 136.5
+        },
+        {
+          "date": "2026-11-23",
+          "close": 130.5
+        },
+        {
+          "date": "2026-11-24",
+          "close": 143.5
+        },
+        {
+          "date": "2026-11-25",
+          "close": 132.5
+        },
+        {
+          "date": "2026-11-26",
+          "close": 138.5
+        },
+        {
+          "date": "2026-11-27",
+          "close": 140
+        }
+      ],
+      "rawPe": "13.08",
+      "fiscalQuarter": "115/2",
+      "missing": {
+        "pe": null,
+        "vol": null
+      }
+    },
+    {
+      "code": "2882",
+      "name": "国泰金",
+      "sector": "金融",
+      "pe": 12.03,
+      "vol": 63.278731125110156,
+      "close": 102,
+      "currency": "TWD",
+      "sourceUrl": "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261101&stockNo=2882&response=json",
+      "sourceUrls": [
+        "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261001&stockNo=2882&response=json",
+        "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261101&stockNo=2882&response=json"
+      ],
+      "valuationUrl": "https://www.twse.com.tw/rwd/zh/afterTrading/BWIBBU?date=20261101&stockNo=2882&response=json",
+      "closes": [
+        {
+          "date": "2026-10-30",
+          "close": 116
+        },
+        {
+          "date": "2026-11-02",
+          "close": 116
+        },
+        {
+          "date": "2026-11-03",
+          "close": 113
+        },
+        {
+          "date": "2026-11-04",
+          "close": 111
+        },
+        {
+          "date": "2026-11-05",
+          "close": 112
+        },
+        {
+          "date": "2026-11-06",
+          "close": 106
+        },
+        {
+          "date": "2026-11-09",
+          "close": 111
+        },
+        {
+          "date": "2026-11-10",
+          "close": 110
+        },
+        {
+          "date": "2026-11-11",
+          "close": 113
+        },
+        {
+          "date": "2026-11-12",
+          "close": 112
+        },
+        {
+          "date": "2026-11-13",
+          "close": 114.5
+        },
+        {
+          "date": "2026-11-16",
+          "close": 110
+        },
+        {
+          "date": "2026-11-17",
+          "close": 111
+        },
+        {
+          "date": "2026-11-18",
+          "close": 110
+        },
+        {
+          "date": "2026-11-19",
+          "close": 103.5
+        },
+        {
+          "date": "2026-11-20",
+          "close": 96.9
+        },
+        {
+          "date": "2026-11-23",
+          "close": 95
+        },
+        {
+          "date": "2026-11-24",
+          "close": 104.5
+        },
+        {
+          "date": "2026-11-25",
+          "close": 100.5
+        },
+        {
+          "date": "2026-11-26",
+          "close": 104.5
+        },
+        {
+          "date": "2026-11-27",
+          "close": 102
+        }
+      ],
+      "rawPe": "12.03",
+      "fiscalQuarter": "115/2",
+      "missing": {
+        "pe": null,
+        "vol": null
+      }
+    },
+    {
+      "code": "2912",
+      "name": "统一超",
+      "sector": "零售",
+      "pe": 18.59,
+      "vol": 24.28831264122976,
+      "close": 207.5,
+      "currency": "TWD",
+      "sourceUrl": "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261101&stockNo=2912&response=json",
+      "sourceUrls": [
+        "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261001&stockNo=2912&response=json",
+        "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261101&stockNo=2912&response=json"
+      ],
+      "valuationUrl": "https://www.twse.com.tw/rwd/zh/afterTrading/BWIBBU?date=20261101&stockNo=2912&response=json",
+      "closes": [
+        {
+          "date": "2026-10-30",
+          "close": 225.5
+        },
+        {
+          "date": "2026-11-02",
+          "close": 225.5
+        },
+        {
+          "date": "2026-11-03",
+          "close": 222.5
+        },
+        {
+          "date": "2026-11-04",
+          "close": 217.5
+        },
+        {
+          "date": "2026-11-05",
+          "close": 214.5
+        },
+        {
+          "date": "2026-11-06",
+          "close": 210.5
+        },
+        {
+          "date": "2026-11-09",
+          "close": 211.5
+        },
+        {
+          "date": "2026-11-10",
+          "close": 210.5
+        },
+        {
+          "date": "2026-11-11",
+          "close": 213.5
+        },
+        {
+          "date": "2026-11-12",
+          "close": 216
+        },
+        {
+          "date": "2026-11-13",
+          "close": 215.5
+        },
+        {
+          "date": "2026-11-16",
+          "close": 214
+        },
+        {
+          "date": "2026-11-17",
+          "close": 213
+        },
+        {
+          "date": "2026-11-18",
+          "close": 214
+        },
+        {
+          "date": "2026-11-19",
+          "close": 210
+        },
+        {
+          "date": "2026-11-20",
+          "close": 204
+        },
+        {
+          "date": "2026-11-23",
+          "close": 199.5
+        },
+        {
+          "date": "2026-11-24",
+          "close": 207
+        },
+        {
+          "date": "2026-11-25",
+          "close": 207
+        },
+        {
+          "date": "2026-11-26",
+          "close": 207.5
+        },
+        {
+          "date": "2026-11-27",
+          "close": 207.5
+        }
+      ],
+      "rawPe": "18.59",
+      "fiscalQuarter": "115/3",
+      "missing": {
+        "pe": null,
+        "vol": null
+      }
+    },
+    {
+      "code": "3045",
+      "name": "台湾大",
+      "sector": "电信",
+      "pe": 22.45,
+      "vol": 22.68034737898228,
+      "close": 123.5,
+      "currency": "TWD",
+      "sourceUrl": "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261101&stockNo=3045&response=json",
+      "sourceUrls": [
+        "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261001&stockNo=3045&response=json",
+        "https://www.twse.com.tw/rwd/zh/afterTrading/STOCK_DAY?date=20261101&stockNo=3045&response=json"
+      ],
+      "valuationUrl": "https://www.twse.com.tw/rwd/zh/afterTrading/BWIBBU?date=20261101&stockNo=3045&response=json",
+      "closes": [
+        {
+          "date": "2026-10-30",
+          "close": 133.5
+        },
+        {
+          "date": "2026-11-02",
+          "close": 133
+        },
+        {
+          "date": "2026-11-03",
+          "close": 133
+        },
+        {
+          "date": "2026-11-04",
+          "close": 135
+        },
+        {
+          "date": "2026-11-05",
+          "close": 132.5
+        },
+        {
+          "date": "2026-11-06",
+          "close": 133
+        },
+        {
+          "date": "2026-11-09",
+          "close": 131
+        },
+        {
+          "date": "2026-11-10",
+          "close": 128
+        },
+        {
+          "date": "2026-11-11",
+          "close": 129
+        },
+        {
+          "date": "2026-11-12",
+          "close": 130
+        },
+        {
+          "date": "2026-11-13",
+          "close": 131
+        },
+        {
+          "date": "2026-11-16",
+          "close": 129
+        },
+        {
+          "date": "2026-11-17",
+          "close": 127.5
+        },
+        {
+          "date": "2026-11-18",
+          "close": 127.5
+        },
+        {
+          "date": "2026-11-19",
+          "close": 127.5
+        },
+        {
+          "date": "2026-11-20",
+          "close": 123
+        },
+        {
+          "date": "2026-11-23",
+          "close": 123
+        },
+        {
+          "date": "2026-11-24",
+          "close": 125.5
+        },
+        {
+          "date": "2026-11-25",
+          "close": 123
+        },
+        {
+          "date": "2026-11-26",
+          "close": 124.5
+        },
+        {
+          "date": "2026-11-27",
+          "close": 123.5
+        }
+      ],
+      "rawPe": "22.45",
+      "fiscalQuarter": "115/3",
+      "missing": {
+        "pe": null,
+        "vol": null
+      }
+    }
+  ]
+}
