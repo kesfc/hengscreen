@@ -1,0 +1,38 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {parseAShare,readAShare} from '../dist/ashare.mjs';
+import {screen} from '../dist/engine.mjs';
+const raw=JSON.parse(await readFile(new URL('../dist/data/ashare.json',import.meta.url),'utf8'));
+const {stocks,asOf}=readAShare(raw);
+test('A 股档案来源、交易窗口、名称及逐股价格复算',()=>{
+  assert.equal(asOf,'2026-08-14');assert.equal(stocks.length,5384);
+  assert.equal(stocks.find(s=>s.code==='600519').name,'贵州茅台');
+  for(const s of stocks){
+    const prices=s.closes.map(q=>q.close);
+    assert.equal(s.close,prices.at(-1));
+    if(prices.every(Number.isFinite)){
+      let mean=0,m2=0;
+      for(let i=1;i<prices.length;i++){const r=(prices[i]-prices[i-1])/prices[i-1],change=r-mean;mean+=change/i;m2+=change*(r-mean);}
+      assert.ok(Math.abs(s.vol-Math.sqrt(m2/19*252)*100)<1e-7,s.code);
+    }else assert.equal(s.vol,null);
+    if(s.close===null||s.previousClose===null)assert.equal(s.dayReturn,null);
+    else assert.ok(Math.abs(s.dayReturn-(s.close-s.previousClose)/s.previousClose*100)<1e-7);
+  }
+});
+test('A 股复合查询和追问，价格和百分数用不同单位',()=>{
+  const p=parseAShare('帮我找A股里过去20天涨幅超过0%，波动率不超过30%的股票');
+  assert.equal(p.status,'ready');assert.deepEqual(p.conditions.map(r=>r.metric),['periodReturn','vol']);
+  const rows=screen(stocks,p.conditions);assert.equal(rows.filter(r=>r.state==='pass').length,stocks.filter(s=>s.periodReturn>0&&s.vol!==null&&s.vol<=30).length);
+  const changed=parseAShare('波动率放宽到40%，其他条件不变',p.conditions);assert.equal(changed.status,'ready');assert.deepEqual(changed.conditions.map(c=>c.value),[0,40]);
+  assert.equal(parseAShare('股价低于50元').conditions[0].metric,'close');
+  assert.equal(parseAShare('当日涨跌幅大于2%').conditions[0].metric,'dayReturn');
+  assert.equal(parseAShare('收盘价低于20%').status,'clarify');
+});
+test('无财报时不制造估值或盈利，缺价格不补零，错期或残缺档案报错',()=>{
+  const p=parseAShare('市盈率低于20倍，波动率低于30%');assert.equal(p.status,'clarify');assert.deepEqual(p.conditions.map(c=>c.metric),['vol']);assert.match(p.messages.join(''),/缺少市盈率/);
+  assert.equal(parseAShare('贵州茅台现在能买吗').status,'blocked');
+  const copy={...raw,rows:raw.rows.slice()};copy.rows[0]={...copy.rows[0],closes:copy.rows[0].closes.map(()=>null)};
+  const empty=readAShare(copy).stocks[0];assert.equal(screen([empty],[{metric:'vol',op:'lt',value:30}])[0].state,'unknown');
+  assert.throws(()=>readAShare({...raw,asOf:'2026-08-13'}));assert.throws(()=>readAShare({...raw,rows:raw.rows.slice(1)}));
+});

@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+import {readFile} from 'node:fs/promises';
+import {readAShare} from '../dist/ashare.mjs';
+const {chromium}=createRequire(import.meta.url)(process.env.PLAYWRIGHT_MODULE||'playwright');
+const raw=JSON.parse(await readFile(new URL('../dist/data/ashare.json',import.meta.url),'utf8'));
+const stocks=readAShare(raw).stocks;
+const total=limit=>stocks.filter(s=>s.periodReturn>0&&s.vol!==null&&s.vol<=limit).length;
+const browser=await chromium.launch({channel:process.env.BROWSER_CHANNEL||undefined});
+try{
+  const page=await browser.newPage({viewport:{width:1440,height:960}});
+  const errors=[];page.on('pageerror',e=>errors.push(e.message));
+  const $=id=>page.locator('#'+id);
+  const input=async text=>{await $('query').fill(text);await $('query').press('Enter');};
+  await page.goto(process.env.TEST_URL||'http://127.0.0.1:4173/');
+  await $('workspace').waitFor();
+  assert.equal(await $('marketCN').getAttribute('aria-current'),'page');
+  assert.match(await $('poolTag').innerText(),/5,384/);
+  await input('A股20日涨跌幅大于0%，波动率不超过30%');await $('run').click();
+  assert.equal(await $('tabs').locator('[data-tab=pass]').innerText(),'入选 '+total(30));
+  await input('波动率放宽到40%，其他条件不变');await $('run').click();
+  assert.equal(await $('tabs').locator('[data-tab=pass]').innerText(),'入选 '+total(40));
+  await $('rows').locator('input').nth(0).check();await $('rows').locator('input').nth(1).check();await $('compare').click();
+  assert.match(await $('modalBody').innerText(),/CNY/);assert.doesNotMatch(await $('modalBody').innerText(),/TWD|台股/);await $('close').click();
+  await $('save').click();await $('strategyName').fill('A股回归样例');await $('saveForm').getByRole('button').click();await $('close').click();
+  await input('市盈率低于10倍');assert.ok(await $('run').isDisabled());assert.match(await $('message').innerText(),/缺少市盈率/);
+  await input('贵州茅台现在能买吗');assert.ok(await $('run').isDisabled());
+  await $('tabs').locator('[data-tab=all]').click();await $('stockSearch').fill('600519');await $('rows').locator('[data-detail]').click();
+  assert.match(await $('modalBody').innerText(),/600519/);assert.match(await $('modalBody').innerText(),/2026-08-14/);await $('close').click();
+  await $('marketTW').click();await $('workspace').waitFor();await $('library').click();assert.doesNotMatch(await $('modalBody').innerText(),/A股回归样例/);await $('close').click();
+  await $('marketCN').click();await $('workspace').waitFor();await $('library').click();await page.locator('[data-restore]').first().click();assert.equal(await page.locator('#cards .card').count(),2);
+  await page.route('**/ashare.json',r=>r.fulfill({status:503,body:'unavailable'}));await page.reload();await $('error').waitFor();assert.ok(await $('workspace').isHidden());
+  await page.unroute('**/ashare.json');await page.getByRole('button',{name:'重新加载'}).click();await $('workspace').waitFor();
+  assert.deepEqual(errors,[]);console.log('A-share browser PASS:',stocks.length,'codes;',total(30),'→',total(40),'matches; real evidence, missing fields, comparison, saved strategy, market switching, 503/retry.');
+}finally{await browser.close();}

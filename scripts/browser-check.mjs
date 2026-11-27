@@ -10,7 +10,7 @@ try{
   p.on('pageerror',err=>errors.push(err.message));
   const el=id=>p.locator('#'+id);
   const query=async(text)=>{await el('query').fill(text);await p.waitForFunction(()=>document.querySelector('#parseState').textContent==='已自动解析');};
-  await p.goto(base);await el('workspace').waitFor();
+  const tw=new URL(base);tw.searchParams.set('market','tw');await p.goto(tw.href);await el('workspace').waitFor();
   assert.match(await el('poolTag').innerText(),/1098/);
   const first=await el('rows').locator('tr').first().innerText();
   await el('nextPage').click();assert.notEqual(await el('rows').locator('tr').first().innerText(),first);
