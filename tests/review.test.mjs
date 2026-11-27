@@ -1,0 +1,42 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {parseIntent,parseFollowUp} from '../dist/nlp.mjs';
+import {verifyValuation} from '../dist/exchange.mjs';
+import {fetchFuyaoQuote} from '../scripts/fuyao-quote.mjs';
+test('审查原句中的相反偏好与跨分句营收上下限均不能执行',()=>{
+  for(const q of ['越便宜越好同时要求估值高','低估值、高估值','便宜又贵','既要低波动又要高波动','营收同比大于20%且小于10%']){
+    const p=parseIntent(q);assert.equal(p.status,'clarify',q);assert.match(p.messages.join(''),/冲突|同时要求/);
+  }
+  assert.equal(parseIntent('市盈率不低于25且不高于25').status,'ready');
+});
+test('合规问法与已披露事实分流',()=>{
+ for(const q of ['台积电现在能买吗','哪只股票能翻倍','买哪只最安全','满仓买哪只','今年肯定赚钱的股票','能让我发财的股票','会不会涨','未来一年涨最多的','推荐一只好股票','我想买点好股票'])assert.equal(parseIntent(q).status,'blocked',q);
+ assert.equal(parseIntent('能赚钱的').profitQuestion,true);
+});
+test('常用同义词、混合条件和行业排除不丢失意图',()=>{
+ for(const q of ['营收增长','收入增长','经营好转','10月营收正增长'])assert.equal(parseIntent(q).proposal.metric,'growth',q);
+ const p=parseIntent('高成长低估值但波动极小');assert.equal(p.proposal.metric,'growth');assert.deepEqual(p.conditions.map(c=>c.metric),['pe','vol']);
+ const mixed=parseIntent('便宜点能分红、稳一点的股票');assert.equal(mixed.status,'clarify');assert.deepEqual(mixed.conditions.map(c=>c.metric),['pe','vol']);
+ const a=parseIntent('不要金融股，股息率大于3%');assert.equal(a.status,'ready');assert.equal(a.conditions[0].op,'neq');
+ assert.equal(parseIntent('盈利能力强').choices.length,1);
+ const add=parseFollowUp('加上营收同比大于5%',a.conditions);assert.equal(add.conditions.length,3);assert.equal(parseFollowUp('去掉波动率条件',add.conditions).status,'clarify');
+ assert.equal(parseFollowUp('删除股息率条件',add.conditions).conditions.length,2);
+});
+test('交易所原表核对，能区分一致、冲突、错期、缺行及服务异常',async()=>{
+ const stock={code:'TEST',rawPe:'12.0',rawPb:'1.3',rawYield:'0.00',fiscalQuarter:'115/3'};
+ const doc={stat:'OK',date:'20261127',fields:['證券代號','本益比','股價淨值比','殖利率(%)','財報年/季'],data:[['TEST','12.0','1.3','0.00','115/3']]};
+ const run=(s,body)=>verifyValuation(s,'2026-11-27',async()=>Response.json(body));
+ assert.deepEqual((await run(stock,doc)).differences,[]);
+ assert.deepEqual((await run({...stock,rawPe:'-'},doc)).differences,['本益比']);
+ await assert.rejects(run(stock,{...doc,date:'20261126'}));await assert.rejects(run(stock,{...doc,data:[]}));
+ await assert.rejects(verifyValuation(stock,'2026-11-27',async()=>new Response('',{status:503})));
+});
+test('扶摇适配器合约测试使用构造响应，业务错误、缺时间与缺字段失败',async()=>{
+ const code='600519.SH';
+ const stub=(body)=>async()=>Response.json(body);
+ await assert.rejects(fetchFuyaoQuote(code,''),/未配置/);
+ await assert.rejects(fetchFuyaoQuote(code,'test-fixture',stub({code:2003})),/2003/);
+ await assert.rejects(fetchFuyaoQuote(code,'test-fixture',stub({code:0,data:{item:[]}})));
+ const d={timestamp:1720000000000,item:[{thscode:code,last_price:12}]};
+ assert.equal((await fetchFuyaoQuote(code,'test-fixture',stub({code:0,data:d}))).currency,'CNY');
+});

@@ -1,9 +1,16 @@
+import {industries} from './industries.mjs';
 export const metrics = {
+  industry:{label:'交易所行业',short:'行业',unit:'',definition:'台湾证交所上市公司基本资料的产业别代码。'},
+  pb:{label:'市净率',short:'市净率',unit:'倍',definition:'同日交易所股价净值比，有效正值，单位为倍。'},
+  divYield:{label:'历史股息率',short:'股息率',unit:'%',definition:'交易所当日公布的殖利率，采用原报表股利年度，以百分数计。'},
+  eps: {label:'基本每股盈余（EPS）',short:'基本每股盈余',unit:'元',definition:'2026 年第三季财报汇总表的基本每股盈余，单位为新台币／股。研究使用 11 月 28 日出表版本。'},
+  periodReturn: {label:'20 日价格涨跌幅',short:'20 日涨跌幅',unit:'%',definition:'期末收盘价除以 20 个交易日前的收盘价，减一后以百分数表示。未复权，不含分红或费用。'},
   growth: { label:'单月营收同比', short:'营收同比', unit:'%', definition:'已披露单月营业收入相对上年同月的增减幅度。负值代表下降，增长不代表利润或现金流改善。' },
   pe: { label: '市盈率', short: '市盈率', unit: '倍', definition: '交易所公布的本益比。无有效正值时，不参与该指标比较。' },
   vol: { label: '20 日年化波动率', short: '波动率', unit: '%', definition: '最近 21 个共同交易日收盘价计算 20 个简单收益率，取样本标准差 × √252 × 100%。使用未复权收盘价。' }
 };
 export const operators = {
+  neq: {symbol:'≠',name:'排除',test:(a,b)=>a!==b},
   lte: { symbol: '≤', name: '不高于', test: (a,b) => a <= b },
   lt: { symbol: '<', name: '低于', test: (a,b) => a < b },
   gte: { symbol: '≥', name: '不低于', test: (a,b) => a >= b },
@@ -14,12 +21,21 @@ export function validate(conditions) {
   if (!conditions.length) return '请至少保留一个条件。';
   for (const c of conditions) {
     if (!Object.hasOwn(metrics, c.metric) || !Object.hasOwn(operators, c.op)) return '条件包含未支持的指标或比较方式。';
-    if (!Number.isFinite(c.value) || (c.metric!=='growth' && c.value<0)) return '请输入有效阈值。市盈率和波动率阈值需为非负数。';
+    if(c.metric==='industry' && (!['eq','neq'].includes(c.op)||!Object.hasOwn(industries,c.value)))return '请选择交易所行业与包含或排除。';
+    if(c.metric!=='industry'&&c.op==='neq')return '该比较方式只用于排除行业。';
+    if (!Number.isFinite(c.value) || (['pe','vol','pb','divYield'].includes(c.metric) && c.value<0)) return '请输入有效阈值。市盈率和波动率阈值需为非负数。';
   }
   for (const key of Object.keys(metrics)) {
     const rules = conditions.filter(x => x.metric === key);
+    if(key==='industry'){
+      const included=rules.filter(r=>r.op==='eq').map(r=>r.value);
+      if(new Set(included).size>1||rules.some(r=>r.op==='neq'&&included.includes(r.value)))return '行业条件相互冲突，请选择同一个保留范围。';
+      continue;
+    }
+    const suggestions=rules.filter(r=>r.source==='suggested');
+    if(suggestions.some(r=>r.op==='gte')&&suggestions.some(r=>r.op==='lte'))return metrics[key].short+'同时要求偏高和偏低，请删除一边或手动明确数值范围。';
     // Intersect all constraint intervals, including the domain of the metric.
-    let low = key==='growth'?-Infinity:0, openLow = key === 'pe', high = Infinity, openHigh = false;
+    let low = ['pe','vol','pb','divYield'].includes(key)?0:-Infinity, openLow = ['pe','pb'].includes(key), high = Infinity, openHigh = false;
     for (const { op, value } of rules) {
       if (['gte','gt','eq'].includes(op)) {
         if (value > low) { low = value; openLow = op === 'gt'; }
@@ -67,5 +83,5 @@ export function checkSnapshot(data) {
   return data;
 }
 export function usableValue(metric,value) {
-  return Number.isFinite(value) && (metric==='growth'||(metric==='pe'?value>0:value>=0));
+  return Number.isFinite(value) && (!['pe','vol','pb','divYield'].includes(metric)||(['pe','pb'].includes(metric)?value>0:value>=0));
 }
