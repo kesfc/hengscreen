@@ -8,8 +8,8 @@ export function companyQuestion(text,stocks) {
   if(!named)return null;
   const {stock,alias}=named;
   const question=phrase.slice(alias.length).replace(/^\s*的?/,'').replace(/[吗么呢？?。\s]+$/,'').replace(/是否|是不是/,'');
-  if(/^(?:市盈率|本益比|近20日年化波动率|年化波动率|波动率|收盘价)(?:是多少|多少|如何)?$/.test(question)) return {stock,rules:[]};
-  if(/^(市盈率|本益比|年化波动率|波动率)/.test(question)) {
+  if(/^(?:营收同比|单月营收同比|市盈率|本益比|近20日年化波动率|年化波动率|波动率|收盘价)(?:是多少|多少|如何)?$/.test(question)) return {stock,rules:[]};
+  if(/^(营收同比|单月营收同比|市盈率|本益比|年化波动率|波动率)/.test(question)) {
     const p=parseIntent(question);
     if(p.status==='ready'&&p.conditions.length&&p.conditions.every(c=>c.source==='explicit'))return {stock,rules:p.conditions};
   }

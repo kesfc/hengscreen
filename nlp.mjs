@@ -3,7 +3,7 @@ import {classify} from './intent-features.mjs';
 import {validate, metrics, operators} from './engine.mjs';
 
 export const modelName = '本地中文意图模型 · TF-IDF / KNN';
-const metricNames = {pe: '市盈率', vol: '20 日年化波动率'};
+const metricNames = {pe: '市盈率', vol: '20 日年化波动率',growth:'单月营收同比'};
 const metricAliases = {pe: /市盈率|市盈倍数|本益比|\bp\s*\/?\s*e\b|估值/i, vol: /波动/};
 const traditional = Object.fromEntries(Array.from('價穩漲跌動選個於過與買賣獲薦裡處營縮較數業勢風險資產請暫篩為臺萬億').map(
   (char, i) => [char, Array.from('价稳涨跌动选个于过与买卖获荐里处营缩较数业势风险资产请暂筛为台万亿')[i]]
@@ -128,7 +128,8 @@ function suggestedOp(clause) {
 export function parseIntent(text, defaults = {pe:25, vol:30}) {
   const conditions = [];
   const messages = [];
-  const finish = status => ({status, conditions, messages:[...new Set(messages)], model:modelName});
+  let proposal=null;
+  const finish = status => ({status, conditions, messages:[...new Set(messages)], proposal, model:modelName});
   if (typeof text !== 'string' || !text.trim()) {
     messages.push('请输入想找的股票特征，例如“估值低一些，走势稳一点”。');
     return finish('clarify');
@@ -137,7 +138,9 @@ export function parseIntent(text, defaults = {pe:25, vol:30}) {
     messages.push('请把本次筛选意图缩短到 300 字以内。');
     return finish('clarify');
   }
-  const normalized = normalize(text.trim());
+  const normalized = normalize(text.trim())
+    .replace(/(营收|营业收入)(?:较|比|相对)(?:上年|去年)(?:同月|同期)/g,'营收同比')
+    .replace(/(?:营收|营业收入)年增率/g,'营收同比');
   if (!tradeRequest(normalized) && /不(?:在|介于|落在)|区间(?:之)?外|不是越|并非越/.test(normalized)) {
     messages.push('这句话含有区间外或否定偏好。请分开描述希望保留的单侧条件。');
     return finish('clarify');
@@ -163,6 +166,21 @@ export function parseIntent(text, defaults = {pe:25, vol:30}) {
   const clauses = segmented.split(/[，,；;、。！？!?\n]|并且|而且|同时|以及|并满足|且|(?<!以)及(?!以)|和|但是|但|又(?=[^\d]*估值|便宜|市盈率|本益比|稳|波动|走势)/u)
     .map(x => x.trim()).filter(Boolean);
   for (const evidence of clauses) {
+    if (/^(?:希望|要求|寻找|想找|找)?(?:经营(?:正在|有所|持续)?改善|基本面改善)(?:的(?:股票|公司))?$/.test(evidence) && !evidence.includes('持续')) {
+      proposal={metric:'growth',op:'gt',value:0,source:'suggested',evidence};
+      continue;
+    }
+    if (/(?:营收|营业收入)同比/.test(evidence)) {
+      const normalizedGrowth=evidence.replace(/^(?:请筛选|筛选|寻找|找|要求)?(?:最新已披露|最近|最新)?(?:单月|月度|当月)?(?:营收|营业收入)同比(?:增长率|增速|增幅)?/,'')
+        .replace(/^增长(?=超过|高于|至少|不低于)/,'').replace(/^(至少|不低于)(?:多|增长)/,'$1');
+      const positive=/^(?:增长|为正|正增长)$/.test(normalizedGrowth);
+      const simple=new RegExp('^(?:'+comparatorPattern+')\\s*'+numberPattern+'\\s*%?$','i');
+      const bounds=positive?[['gt',0]]:simple.test(normalizedGrowth)?readThresholds(normalizedGrowth).pairs:[];
+      if(!bounds?.length)messages.push('营收支持已披露单月同比；请明确条件，例如“营收同比大于5%”。');
+      else for(const [op,value] of bounds)conditions.push({metric:'growth',op,value,source:'explicit',evidence});
+      previousMetric=null;
+      continue;
+    }
     // Bounds like “20日” describe the look-back, not a threshold.
     const windows = Array.from(evidence.matchAll(/(\d+)\s*(?:个)?(?:交易)?(?:日|天)/g));
     const durationRemoved = evidence.replace(/\d+\s*(?:个)?(?:交易)?(?:日|天)/g, '');
@@ -213,8 +231,8 @@ export function parseIntent(text, defaults = {pe:25, vol:30}) {
     }
   }
   messages.push(...findConflicts(conditions));
-  if (!conditions.length && !messages.length) messages.push('请描述市盈率或历史波动的筛选条件。');
-  if (messages.length) return finish('clarify');
+  if (!conditions.length && !messages.length && !proposal) messages.push('请描述市盈率、历史波动或营收同比的筛选条件。');
+  if (messages.length || proposal) return finish('clarify');
   return finish('ready');
 }
 
@@ -225,7 +243,7 @@ const contextMarker = /放宽|放松|收紧|收窄|调高|调低|上调|下调|�
 const keepClause = /^(?:保持|维持)?(?:其他|其余|其它)(?:的)?(?:条件|规则|阈值)?(?:都|均)?(?:保持|维持)?(?:不变|不动|照旧)$/;
 const commandPattern = new RegExp(
   '^(?:麻烦|请|再|帮我|只|仅|把|将)*' +
-  '(市盈率|本益比|估值|P\\/?E|(?:(?:近|过去|最近)?20(?:个)?(?:交易)?[日天])?(?:年化|历史)?波动率|波动)' +
+  '(营收同比|单月营收同比|市盈率|本益比|估值|P\\/?E|(?:(?:近|过去|最近)?20(?:个)?(?:交易)?[日天])?(?:年化|历史)?波动率|波动)' +
   '(?:的)?(上限|下限|阈值|门槛|条件)?(?:再)?(' + editVerbs + ')(?:到|至|为|成)' +
   '(' + numberPattern + ')(倍|%)?(?:吧)?$', 'i'
 );
@@ -251,7 +269,7 @@ export function parseFollowUp(text, applied) {
   const parsed = clauses[0].match(commandPattern);
   if (!parsed) return explain('请明确指标、调整动作和目标值，例如“把市盈率上限收紧到20倍”。');
   const [, name, boundary, verb, numeric, specifiedUnit] = parsed;
-  const metric = name.includes('波动') ? 'vol' : 'pe';
+  const metric = name.includes('营收')?'growth':name.includes('波动')?'vol':'pe';
   const target = metrics[metric];
   if (specifiedUnit && specifiedUnit !== target.unit) return explain(target.label + '请使用单位“' + target.unit + '”。');
   const indexes = applied.map((rule, i) => ({rule, i})).filter(({rule}) => rule.metric === metric);
