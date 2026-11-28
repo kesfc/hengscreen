@@ -58,8 +58,9 @@ const suffixPattern = new RegExp('(' + numberPattern + ')' + unit + '\\s*(及以
 const rangePattern = new RegExp('(' + numberPattern + ')' + unit + '\\s*(?:至|到|~|–|-|—)\\s*(' + numberPattern + ')' + unit, 'i');
 
 // Only discard grammar surrounding a bound. Any remaining qualifier still needs evidence.
+const requestLead = /^(?:请)?(?:(?:我)?(?:想要|想找|想看|想选)|帮我找|寻找|筛选|选出|找出|挑选|挑|找|要求|希望)?\s*/;
 function uncheckedText(text) {
-  return text.trim().replace(/^(?:请)?(?:帮我找|筛选|找出|要求|希望|请找)?\s*/, '')
+  return text.trim().replace(requestLead, '')
     .replace(/^(?:介于|落在|范围在|在)\s*/, '')
     .replace(/(?:之间|之内|范围内)?(?:的(?:股票|公司|标的|票)|的)?\s*$/, '').trim();
 }
@@ -140,7 +141,7 @@ function suggestedOp(clause) {
   return null;
 }
 
-export function parseIntent(text, defaults = {pe:25, vol:30}, classifier = classify) {
+export function parseIntent(text, defaults = {pe:25, vol:30}, classifier = classify, currency = 'TWD') {
   const conditions = [];
   const messages = [];
   let proposal=null, profitQuestion=false;
@@ -221,21 +222,27 @@ export function parseIntent(text, defaults = {pe:25, vol:30}, classifier = class
       conditions.push({metric:'eps',op:'gt',value:0,source:'suggested',evidence});
       continue;
     }
+    const requested=evidence.replace(requestLead,'');
     const directMetricMatch =
-      (m => m && ['pb', m[1].trim()])(evidence.match(/^(?:市净率|PB)\s*(.*)$/i)) ??
-      (m => m && ['divYield', m[1].trim()])(evidence.match(/^(?:股息率|历史股息率|殖利率)\s*(.*)$/i)) ??
-      (m => m && ['eps', m[1].trim()])(evidence.match(/^(?:(?:基本)?每股(?:盈余|收益)|EPS)\s*(.*)$/i)) ??
-      (m => m && ['periodReturn', m[1].trim()])(evidence.match(/^(?:近|过去|最近)?20(?:个交易|交易)?日(?:价格)?涨跌幅\s*(.*)$/)) ??
-      (m => m && ['close', m[1].trim()])(evidence.match(/^收盘价\s*(.*)$/) ?? evidence.match(new RegExp('^(?:股价|价格)\\s*((?:' + comparatorPattern + '|[-+\\d]).*)$', 'i'))) ??
-      (m => m && ['dayReturn', m[1].trim()])(evidence.match(/^(?:当日|单日)涨跌幅\s*(.*)$/)) ??
+      (m => m && ['pb', m[1].trim()])(requested.match(/^(?:市净率|PB)\s*(.*)$/i)) ??
+      (m => m && ['divYield', m[1].trim()])(requested.match(/^(?:股息率|历史股息率|殖利率)\s*(.*)$/i)) ??
+      (m => m && ['eps', m[1].trim()])(requested.match(/^(?:(?:基本)?每股(?:盈余|收益)|EPS)\s*(.*)$/i)) ??
+      (m => m && ['periodReturn', m[1].trim()])(requested.match(/^(?:近|过去|最近)?20(?:个交易|交易)?日(?:价格)?涨跌幅\s*(.*)$/)) ??
+      (m => m && ['close', m[1].trim()])(requested.match(/^收盘价\s*(.*)$/) ?? requested.match(new RegExp('^(?:股价|价格)\\s*((?:' + comparatorPattern + '|[-+\\d]).*)$', 'i'))) ??
+      (m => m && ['dayReturn', m[1].trim()])(requested.match(/^(?:当日|单日)涨跌幅\s*(.*)$/)) ??
       (['pb','divYield','eps','periodReturn','close','dayReturn'].includes(previousMetric) &&
         !metricAliases.pe.test(evidence) && !metricAliases.vol.test(evidence) && !/营收|营业收入|行业|板块/.test(evidence) &&
         !/^\d+\s*(?:个)?(?:交易)?[日天]/.test(evidence) &&
         new RegExp('^(?:' + comparatorPattern + '|[-+]?\\d)', 'i').test(evidence) ? [previousMetric, evidence] : null);
     if(directMetricMatch){
-      const [metric, tail] = directMetricMatch;
+      const [metric, rawTail] = directMetricMatch;
       const expectedUnit = metrics[metric].unit;
-      const namedCurrency=tail.match(/美元|美金|港元|港币|欧元|日元|英镑|人民币|新台币|台币|USD|HKD|EUR|JPY|GBP|CNY|TWD|[$€£¥￥]/i);
+      // Express an explicit local denomination in 元 only when attached to a number.
+      const localName=currency==='CNY'?'人民币|人民幣|CNY':'新台币|新台幣|台币|台幣|TWD';
+      const localSuffix=new RegExp('(\\d)\\s*元?\\s*(?:'+localName+')\\s*元?', 'gi');
+      const localPrefix=new RegExp('(?:'+localName+')\\s*('+numberPattern+')\\s*元?', 'gi');
+      const tail=expectedUnit==='元'?rawTail.replace(localSuffix,'$1元').replace(localPrefix,'$1元'):rawTail;
+      const namedCurrency=tail.match(/美元|美金|港元|港币|欧元|日元|英镑|人民币|人民幣|新台币|新台幣|台币|台幣|USD|HKD|EUR|JPY|GBP|CNY|TWD|[$€£¥￥]/i);
       if(namedCurrency){
         messages.push('原句指定了「'+namedCurrency[0]+'」。当前价格和每股盈利按页面所示本币计算，不提供汇率换算。请核对币种后用页面单位重新输入。');
         previousMetric=metric;continue;
@@ -280,7 +287,7 @@ export function parseIntent(text, defaults = {pe:25, vol:30}, classifier = class
     }
     // Bounds like “20日” describe the look-back, not a threshold.
     const windows = Array.from(evidence.matchAll(/(\d+)\s*(?:个)?(?:交易)?(?:日|天)/g));
-    const durationRemoved = evidence.replace(/\d+\s*(?:个)?(?:交易)?(?:日|天)/g, '');
+    const durationRemoved = evidence.replace(/(?:最近|过去|近)?\s*\d+\s*(?:个)?(?:交易)?(?:日|天)\s*(?:的)?/g, '');
     const unsupportedWindow = windows.some(match => Number(match[1]) !== 20) ||
       /(?:周|月|季度|年以来|近一年|过去一年|近1年|过去1年|日均|日波动率)/.test(durationRemoved);
     if (unsupportedWindow || unsupported.test(evidence) || /风险|[一二两三四五六七八九十\d]+只|[一二两三四五六七八九十\d]+支/.test(evidence)) {
@@ -306,7 +313,7 @@ export function parseIntent(text, defaults = {pe:25, vol:30}, classifier = class
       messages.push('请按快照单位改写“' + evidence + '”：市盈率用倍，年化波动率用百分数。');
       continue;
     }
-    const numericClause=clause.replace(/(?:近|过去|最近)?\s*(?:年化|历史)?波动率|市盈率|市盈倍数|本益比|估值|\bp\s*\/?\s*e\b/i,'');
+    const numericClause=clause.replace(/(?:年化|历史)?波动(?:率)?|市盈率|市盈倍数|本益比|估值|\bp\s*\/?\s*e\b/i,'');
     const parsed = readThresholds(numericClause);
     if (parsed.error) {
       messages.push(parsed.error);
@@ -352,7 +359,7 @@ const boundMatches = {
   下限: ['gt','gte']
 };
 
-export function parseFollowUp(text, applied) {
+export function parseFollowUp(text, applied, currency = 'TWD') {
   if (typeof text !== 'string' || !text.trim()) return null;
   const normalized = normalize(text.trim()).replace(/\s+/g,'');
   const add=normalized.match(/^(?:再)?(?:加上|添加|增加)(.+?)(?:，?其他条件不变)?$/);
@@ -368,7 +375,7 @@ export function parseFollowUp(text, applied) {
   if(add||remove){
     let conditions;
     if(add){
-      const parsed=parseIntent(add[1]);
+      const parsed=parseIntent(add[1],undefined,undefined,currency);
       if(parsed.status!=='ready'||!parsed.conditions.length)return explain('新增条件需要一个明确指标和阈值。请先写出完整条件。');
       conditions=[...applied,...parsed.conditions];
       if(conditions.length>8)return explain('最多同时检查 8 项条件。');

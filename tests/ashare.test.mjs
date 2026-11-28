@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {parseAShare,readAShare} from '../dist/ashare.mjs';
+import {parseIntent} from '../dist/nlp.mjs';
 import {screen} from '../dist/engine.mjs';
 const raw=JSON.parse(await readFile(new URL('../dist/data/ashare.json',import.meta.url),'utf8'));
 const {stocks,asOf}=readAShare(raw);
@@ -62,4 +63,34 @@ test('区间外、外币和未消费的限定词不能执行成部分条件',()=
   const range=parseAShare('收盘价介于10元和20元之间');
   assert.equal(range.status,'ready');
   assert.deepEqual(range.conditions.map(c=>[c.op,c.value]),[['gte',10],['lte',20]]);
+});
+
+test('口语指标、交易窗口和引导词保留阈值与未核验限制',()=>{
+  for(const query of ['波动不超过30%','找波动率不超过30%的股票','近20个交易日的年化波动率不超过30%','过去20天的波动率不超过30%']){
+    for(const parse of [parseAShare,parseIntent]){
+      const p=parse(query);assert.equal(p.status,'ready',query);
+      assert.deepEqual(p.conditions.map(c=>[c.metric,c.op,c.value]),[['vol','lte',30]]);
+    }
+  }
+  for(const query of ['想找市盈率低于20倍的股票','挑市盈率低于20倍的公司','寻找PE低于20，波动低于30%']){
+    const p=parseIntent(query);assert.equal(p.status,'ready',query);
+    assert.deepEqual([p.conditions[0].metric,p.conditions[0].op,p.conditions[0].value],['pe','lt',20]);
+  }
+  for(const query of ['近60个交易日的年化波动率低于30%','波动低于30%排除ST','想找收盘价低于20元的银行股']){
+    assert.equal(parseAShare(query).status,'clarify',query);
+  }
+});
+test('货币金额按所属市场解析，跨币种与附加约束保留澄清',()=>{
+  for(const [query,local,other] of [
+    ['想找收盘价低于20元人民币的股票',parseAShare,parseIntent],
+    ['收盘价低于CNY20元',parseAShare,parseIntent],
+    ['收盘价低于20新台币',parseIntent,parseAShare],
+    ['收盘价低于TWD20元',parseIntent,parseAShare]
+  ]){
+    const p=local(query);assert.equal(p.status,'ready',query);
+    assert.deepEqual(p.conditions.map(c=>[c.metric,c.op,c.value]),[['close','lt',20]]);
+    assert.equal(other(query).status,'clarify',query);
+  }
+  assert.equal(parseAShare('收盘价低于20元人民币排除ST').status,'clarify');
+  assert.equal(parseIntent('市净率低于2新台币').status,'clarify');
 });

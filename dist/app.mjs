@@ -30,7 +30,7 @@ if(isCN){
   document.querySelector('.plot-panel').hidden=true;
 }
 const handoffKey='hengscreen.tw.once';
-let confirmedProfitHandoff=null;
+let confirmedProfitHandoff=null, transferredQuery=null, currencyAccepted=false;
 if(!isCN){
   try{
     const original=sessionStorage.getItem(handoffKey);
@@ -40,8 +40,11 @@ if(!isCN){
       if(transfer.choice==='eps'&&typeof transfer.query==='string'&&transfer.query.length<=300&&typeof transfer.original==='string'&&transfer.original.length<=300){
         $('query').value=transfer.query;
         confirmedProfitHandoff=transfer;
+        transferredQuery=transfer.query;
       }
-    }else if(original&&original.length<=300)$('query').value=original;
+    }else if(original&&original.length<=300){
+      transferredQuery=original;$('query').value=original;
+    }
   }catch{}
 }
 const stateText = {pass:'符合',fail:'未通过',unknown:'缺数据'};
@@ -127,10 +130,21 @@ function drawPlot() {
 function syncRun() {
   const changed = $('query').value.trim() !== parsedText;
   const err = validate(draft);
-  $('run').disabled = blocking || changed || !!err;
+  const transferredMoney=transferredQuery===parsedText&&!currencyAccepted
+    ?draft.filter(c=>metrics[c.metric].unit==='元'&&!(c.source==='confirmed'&&c.metric==='eps'&&c.value===0)): [];
+  $('run').disabled = blocking || changed || !!err || transferredMoney.length>0;
   const msg = changed ? '正在理解新输入。已执行的结果保留在右侧。' : (blocking ? [pendingMessage,draft.length && err].filter(Boolean).join(' ') : err || pendingMessage);
   $('message').textContent = msg;
-  $('message').dataset.kind = (changed || blocking || err) ? 'warn' : '';
+  $('message').dataset.kind = (changed || blocking || err || transferredMoney.length) ? 'warn' : '';
+  if(transferredMoney.length&&!changed){
+    const notice=document.createElement('div');notice.className='clarification';
+    notice.textContent='原市场以人民币（CNY）计价。若保留下列数值，台股将按新台币（TWD）执行，未做汇率换算。可先修改阈值：'+transferredMoney.map(describe).join('，')+'。';
+    const confirm=document.createElement('button');confirm.className='outline';
+    confirm.textContent='确认按新台币（TWD）使用当前阈值';
+    confirm.disabled=!!err;
+    confirm.onclick=()=>{currencyAccepted=true;syncRun();};
+    notice.append(confirm);$('message').append(notice);
+  }
   if(offerFinancialMarket&&!changed&&!profitQuestion){
     const move=document.createElement('button');move.className='outline';move.textContent='切换台股，用原句核验财报与行情';
     move.onclick=()=>{
@@ -231,13 +245,14 @@ function referenceControls(c,i) {
   return '<div class="reference"><div data-coverage="'+i+'"></div><details><summary>用样本分位数选阈值</summary><p>'+(c.source==='suggested'?'当前数值是演示起点。':'')+'按有效样本从低到高排列，取相应位置的观察值，四舍五入到两位。点选替换阈值。</p><div class="rank-list">'+options+'</div></details></div>';
 }
 function renderCards() {
-  $('cards').innerHTML = draft.map((c,i)=>'<div class="card"><div class="card-top"><label class="card-label"><select aria-label="条件 '+(i+1)+' 指标" data-i="'+i+'" data-field="metric">'+Object.entries(metrics).filter(([key])=>allowed.includes(key)).map(([k,m])=>'<option value="'+k+'" '+(k===c.metric?'selected':'')+'>'+m.label+'</option>').join('')+'</select><span class="badge">'+({explicit:'原文数值',suggested:'待确认建议',confirmed:'已确认口径',manual:'手动条件'}[c.source]||'待确认')+'</span></label><button class="remove" data-remove="'+i+'" aria-label="移除条件 '+(i+1)+'">×</button></div><div class="control"><select aria-label="条件 '+(i+1)+' 比较方式" data-field="op" data-i="'+i+'">'+Object.entries(operators).filter(([key])=>c.metric==='industry'?['eq','neq'].includes(key):key!=='neq').map(([k,v])=>'<option value="'+k+'" '+(c.op===k?'selected':'')+'>'+v.name+' ('+esc(v.symbol)+')</option>').join('')+'</select>'+(c.metric==='industry'?'<select aria-label="行业" data-i="'+i+'" data-field="value">'+Object.entries(industries).map(([id,name])=>'<option value="'+id+'" '+(Number(id)===c.value?'selected':'')+'>'+name+'</option>').join('')+'</select>':'<input aria-label="条件 '+(i+1)+' 阈值" data-field="value" data-i="'+i+'" type="number" '+(['vol','pe','close','pb','divYield'].includes(c.metric)?'min="0"':'')+' step="any" value="'+htmlNumber(c.value)+'">')+'<span>'+metrics[c.metric].unit+'</span></div><small>'+esc(c.evidence?'来自「'+c.evidence+'」':metrics[c.metric].definition)+'</small></div>').join('');
+  $('cards').innerHTML = draft.map((c,i)=>'<div class="card"><div class="card-top"><label class="card-label"><select aria-label="条件 '+(i+1)+' 指标" data-i="'+i+'" data-field="metric">'+Object.entries(metrics).filter(([key])=>allowed.includes(key)).map(([k,m])=>'<option value="'+k+'" '+(k===c.metric?'selected':'')+'>'+m.label+'</option>').join('')+'</select><span class="badge">'+({explicit:'原文数值',suggested:'待确认建议',confirmed:'已确认口径',manual:'手动条件'}[c.source]||'待确认')+'</span></label><button class="remove" data-remove="'+i+'" aria-label="移除条件 '+(i+1)+'">×</button></div><div class="control"><select aria-label="条件 '+(i+1)+' 比较方式" data-field="op" data-i="'+i+'">'+Object.entries(operators).filter(([key])=>c.metric==='industry'?['eq','neq'].includes(key):key!=='neq').map(([k,v])=>'<option value="'+k+'" '+(c.op===k?'selected':'')+'>'+v.name+' ('+esc(v.symbol)+')</option>').join('')+'</select>'+(c.metric==='industry'?'<select aria-label="行业" data-i="'+i+'" data-field="value">'+Object.entries(industries).map(([id,name])=>'<option value="'+id+'" '+(Number(id)===c.value?'selected':'')+'>'+name+'</option>').join('')+'</select>':'<input aria-label="条件 '+(i+1)+' 阈值" data-field="value" data-i="'+i+'" type="number" '+(['vol','pe','close','pb','divYield'].includes(c.metric)?'min="0"':'')+' step="any" value="'+htmlNumber(c.value)+'">')+'<span>'+(metrics[c.metric].unit==='元'?currency:metrics[c.metric].unit)+'</span></div><small>'+esc(c.evidence?'来自「'+c.evidence+'」':metrics[c.metric].definition)+'</small></div>').join('');
   document.querySelectorAll('#cards .card').forEach((el,i)=>el.insertAdjacentHTML('beforeend',referenceControls(draft[i],i)));
   syncRun();
 }
 function parse() {
   clearTimeout(parseTimer); if(!data)return; $('parseState').textContent='已自动解析';
   parsedText=$('query').value.trim();
+  if(transferredQuery!==parsedText){transferredQuery=null;currencyAccepted=false;}
   const p=isCN?parseAShare(parsedText,hasRun?applied:[]):parseFollowUp(parsedText,hasRun?applied:[]) ?? parseIntent(parsedText);
   offerFinancialMarket=!!p.canReviewFinancials;
   companyProfitQuery=p.companyProfitQuery??'';
@@ -438,7 +453,7 @@ function ashareAttribution(){
 function showAShareEvidence(r){
   const s=r.stock;
   openModal(s.name+' · '+s.sourceCode,'<p>行情日期 '+esc(data.asOf)+' · 人民币／股 · 原表标识 '+esc(s.sourceCode)+'</p>'+
-    '<dl><dt>收盘价 / 当日前收</dt><dd>'+num(s.close)+' / '+num(s.previousClose)+' CNY</dd><dt>当日涨跌幅</dt><dd>'+percent(s.dayReturn)+'</dd><dt>20 日价格涨跌幅</dt><dd>'+percent(s.periodReturn)+'</dd><dt>20 日年化波动率</dt><dd>'+percent(s.vol)+'</dd></dl>'+
+    '<dl><dt>收盘价 / 当日前收</dt><dd>'+num(s.close)+' / '+num(s.previousClose)+' CNY</dd><dt>当日涨跌幅</dt><dd>'+signedPercent(s.dayReturn)+'</dd><dt>20 日价格涨跌幅</dt><dd>'+signedPercent(s.periodReturn)+'</dd><dt>20 日年化波动率</dt><dd>'+percent(s.vol)+'</dd></dl>'+
     '<h3>逐项核验</h3>'+(r.checks.length?r.checks.map(c=>'<p><b>'+stateText[c.state]+'</b> · '+esc(checkLine(c))+'</p>').join(''):'<p>查看行情依据，执行筛选后可逐项核对规则。</p>')+
     seriesTable(s)+ashareAttribution()+(fuyaoAvailable?'<button id="fuyaoCheck" class="outline">从扶摇读取此股最新行情</button><p id="fuyaoResult" role="status"></p>':''));
   if(!fuyaoAvailable)return;
@@ -476,6 +491,7 @@ function shelf(message=''){
   for(const b of $('modalBody').querySelectorAll('[data-restore]')){
     b.onclick=()=>{
       const s=entries[Number(b.dataset.restore)];
+      transferredQuery=null;confirmedProfitHandoff=null;currencyAccepted=false;
       draft=s.rules.map(c=>({...c,source:'manual',evidence:'已保存的策略'}));
       parsedText=s.rules.map(describe).join('，');$('query').value=parsedText;
       blocking=false;offerFinancialMarket=false;growthProposal=null;choiceQueue=[];profitQuestion=false;needsAcknowledgment=false;
