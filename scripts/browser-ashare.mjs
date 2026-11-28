@@ -16,6 +16,23 @@ try{
   await $('workspace').waitFor();
   assert.equal(await $('marketCN').getAttribute('aria-current'),'page');
   assert.match(await $('poolTag').innerText(),/5,384/);
+  assert.equal(await $('pageTotal').innerText(),'539');
+  await $('pageNumber').fill('539');await $('pageNumber').press('Enter');
+  assert.match(await $('rowCount').innerText(),/5381–5384 \/ 5384/);
+  assert.equal(await page.locator('#rows tr[data-focus]').count(),4);
+  assert.ok(await $('nextPage').isDisabled());
+  await $('pageNumber').fill('540');await $('jumpPage').click();
+  assert.equal(await $('pageNumber').evaluate(e=>e.validity.rangeOverflow),true);
+  assert.match(await $('rowCount').innerText(),/5381–5384/);
+  await $('pageNumber').fill('15');await $('jumpPage').click();
+  assert.match(await $('rowCount').innerText(),/141–150/);
+  await $('prevPage').click();assert.equal(await $('pageNumber').inputValue(),'14');
+  await $('stockSearch').fill('600519');
+  assert.equal(await $('pageNumber').inputValue(),'1');assert.ok(await $('jumpPage').isDisabled());
+  await $('stockSearch').fill('000000000');assert.equal(await $('pageTotal').innerText(),'0');
+  await $('stockSearch').fill('');await page.locator('[data-tab=nodata]').click();
+  assert.equal(await $('pageTotal').innerText(),'29');assert.equal(await $('pageNumber').inputValue(),'1');
+  await page.locator('[data-tab=all]').click();
   for(const text of ['今天波动率小于30%','沪深A股20日涨跌幅大于0%','只要主板低波动']){
     await input(text);assert.ok(await $('run').isDisabled(),text);
   }

@@ -13,7 +13,12 @@
 <div class="analysis"><section class="results"><div class="section-head"><h2 id="resultTitle">股票池</h2><div class="result-actions"><button id="save" class="link" hidden>保存策略</button><button id="monitor" class="link" hidden>转为监控</button><button id="exportCsv" class="link" hidden>导出 CSV</button><button id="compare" class="outline" disabled>并排比较（0/4）</button></div></div>
 <div id="summary" aria-live="polite"></div><button id="continueRule" class="link" hidden>用一句话调整这组条件</button><div id="diff"></div><div class="table-tools"><div id="tabs" class="tabs" aria-label="结果类别"></div><input type="search" id="stockSearch" aria-label="按代码或名称搜索当前结果" placeholder="代码 / 股票名称"></div>
 <div class="table-wrap"><table><thead><tr><th>对比</th><th>股票</th><th class="num"><button class="sort-btn" data-sort="close">收盘价</button></th><th class="num"><button class="sort-btn" id="columnA" data-sort="colA">市盈率</button></th><th class="num"><button class="sort-btn" data-sort="vol">年化波动率</button></th><th class="num"><button class="sort-btn" id="columnB" data-sort="colB">10 月营收同比</button></th><th>20 日走势</th><th>筛选依据</th></tr></thead><tbody id="rows"></tbody></table></div>
-<div class="table-foot"><span id="rowCount" aria-live="polite"></span><div><button id="prevPage" class="outline">上一页</button> <button id="nextPage" class="outline">下一页</button></div></div></section>
+<div class="table-foot"><span id="rowCount" aria-live="polite"></span><form id="pagination" aria-label="股票池分页">
+<button id="prevPage" type="button" class="outline">上一页</button>
+<label class="page-number">第 <input id="pageNumber" type="number" min="1" step="1" required inputmode="numeric" aria-label="跳转到页码"> / <span id="pageTotal"></span> 页</label>
+<button id="jumpPage" type="submit" class="outline">跳转</button>
+<button id="nextPage" type="button" class="outline">下一页</button>
+</form></div></section>
 <section id="inspector" class="inspector" aria-label="当前股票行情与依据"></section>
 <details class="plot-panel"><summary>估值与波动率分布</summary><div id="plot"></div><div class="plot-footer"><span id="legend"></span><span>横轴 市盈率（倍，对数） · 纵轴 波动率（%）</span></div></details></div></div></main>
 <footer class="wrap"><span id="sourceFoot">数据来源</span><span>历史快照，仅供研究</span><a href="https://github.com/kesfc/hengscreen" target="_blank" rel="noopener">源代码 ↗</a></footer>

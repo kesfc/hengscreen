@@ -55,15 +55,17 @@ const stateText = {pass:'符合',fail:'未通过',unknown:'缺数据'};
 let fuyaoAvailable=false;
 let data, draft = [], applied = [], pendingMessage = '', parsedText = '', blocking = false, hardBlocked = false, needsAcknowledgment = false, hasRun = false;
 let results = [], currentList = [], delta = [], tab = 'all', exampleIndex = 0, compareCodes = [], previousLabel = '';
-let page=0, focusedCode='', choiceQueue=[], missingConflictQueue=[], ambiguousFollowUp=null, profitQuestion=false, parseTimer, exportTimer, composing=false;
+let page=0, focusedCode='', choiceQueue=[], ambiguousFollowUp=null, profitQuestion=false, parseTimer, exportTimer, composing=false;
 const pageSize=10, maxCompare=4;
 let sortKey='', sortDir=0, draftOrder=null, allowFullPool=false, draftRetainMissing=[], appliedRetainMissing=[];
 const explicitOrder=()=>draftOrder&&typeof draftOrder==='object'&&allowed.includes(draftOrder.metric)?draftOrder:null;
-const pendingQuestions=()=>profitQuestion||choiceQueue.length>0||!!growthProposal||!!ambiguousFollowUp||missingConflictQueue.length>0;
+// Derive pending decisions from the current cards, including edits made without parsing text.
+const missingConflicts=()=>draftRetainMissing.filter(metric=>draft.some(c=>c.metric===metric&&!c.allowMissing));
+const pendingQuestions=()=>profitQuestion||choiceQueue.length>0||!!growthProposal||!!ambiguousFollowUp||missingConflicts().length>0;
 function refreshBlocking(readyMsg=''){
   const unresolved=pendingQuestions();
   blocking=hardBlocked||unresolved||otherIssues;
-  needsAcknowledgment=!hardBlocked&&!profitQuestion&&!choiceQueue.length&&!ambiguousFollowUp&&!missingConflictQueue.length&&(otherIssues||!!growthProposal)&&draft.length>0;
+  needsAcknowledgment=!hardBlocked&&!profitQuestion&&!choiceQueue.length&&!ambiguousFollowUp&&!missingConflicts().length&&(otherIssues||!!growthProposal)&&draft.length>0;
   if(!blocking&&readyMsg)pendingMessage=readyMsg;
   else if(blocking&&otherIssues&&!unresolved&&otherIssueText)pendingMessage=otherIssueText;
 }
@@ -198,8 +200,8 @@ function syncRun() {
     for(const [label,metric,op,value] of question.options){
       const b=document.createElement('button');b.className='outline';b.textContent=label;
       b.onclick=()=>{draft.push({metric,op,value,source:'confirmed',evidence:question.evidence});choiceQueue.shift();
-        missingConflictQueue=draftRetainMissing.filter(m=>draft.some(c=>c.metric===m&&!c.allowMissing));
-        pendingMessage=missingConflictQueue.length?'已采用所选口径，请继续确认下方缺数处理方式。':'已采用所选口径，请核对阈值。';
+
+        pendingMessage=missingConflicts().length?'已采用所选口径，请继续确认下方缺数处理方式。':'已采用所选口径，请核对阈值。';
         refreshBlocking();renderCards();};box.append(b);
     }
     $('message').append(box);
@@ -220,11 +222,11 @@ function syncRun() {
           return;
         }
         profitQuestion=false;
-        if(!metric){ choiceQueue=[];growthProposal=null;missingConflictQueue=[];ambiguousFollowUp=null;hardBlocked=true;pendingMessage='未来回报无法由这份快照判断。可以输入“20日涨跌幅大于0%”查看历史表现，或改写研究条件。';refreshBlocking(); }
+        if(!metric){ choiceQueue=[];growthProposal=null;ambiguousFollowUp=null;hardBlocked=true;pendingMessage='未来回报无法由这份快照判断。可以输入“20日涨跌幅大于0%”查看历史表现，或改写研究条件。';refreshBlocking(); }
         else {
           draft.push({metric,op:'gt',value:0,source:'confirmed',evidence:label});
-          missingConflictQueue=draftRetainMissing.filter(m=>draft.some(c=>c.metric===m&&!c.allowMissing));
-          pendingMessage=missingConflictQueue.length?'已采用所选口径，请继续确认下方缺数处理方式。':metrics[metric].definition;
+
+          pendingMessage=missingConflicts().length?'已采用所选口径，请继续确认下方缺数处理方式。':metrics[metric].definition;
           refreshBlocking();
         }
         renderCards();
@@ -240,8 +242,8 @@ function syncRun() {
     accept.textContent='采用营收同比 > 0%';
     accept.onclick=()=>{
       draft.push({...growthProposal,source:'confirmed'});growthProposal=null;
-      missingConflictQueue=draftRetainMissing.filter(m=>draft.some(c=>c.metric===m&&!c.allowMissing));
-      pendingMessage=missingConflictQueue.length?'已采用单月营收同比衡量经营变化，请继续确认下方缺数处理方式。':'已采用单月营收同比衡量经营变化，阈值可修改。';
+
+      pendingMessage=missingConflicts().length?'已采用单月营收同比衡量经营变化，请继续确认下方缺数处理方式。':'已采用单月营收同比衡量经营变化，阈值可修改。';
       refreshBlocking();
       renderCards();
     };
@@ -250,15 +252,15 @@ function syncRun() {
   if(ambiguousFollowUp&&!changed&&!profitQuestion){
     const amb=ambiguousFollowUp, box=document.createElement('div');box.className='clarification';
     box.textContent='请确认本轮意图（原策略另含'+amb.unmentionedNames+'条件）：';
-    const adoptAmbiguous=(chosenRules,chosenOrder,readyMsg)=>{
+    const adoptAmbiguous=(chosenRules,chosenOrder,readyMsg,priorRetention=[])=>{
       const unsupported=chosenRules.filter(c=>!allowed.includes(c.metric));
       const badOrder=chosenOrder&&typeof chosenOrder==='object'&&!allowed.includes(chosenOrder.metric)?chosenOrder:null;
       draft=chosenRules.filter(c=>allowed.includes(c.metric)).map(c=>({...c}));
       draftOrder=badOrder||amb.orderRejected?null:chosenOrder;
       allowFullPool=false;
-      draftRetainMissing=(amb.retainMissing??[]).filter(m=>allowed.includes(m));
+      draftRetainMissing=[...new Set([...priorRetention,...(amb.retainMissing??[]),...draft.filter(c=>c.allowMissing).map(c=>c.metric)])].filter(m=>allowed.includes(m));
       ambiguousFollowUp=null;
-      missingConflictQueue=draftRetainMissing.filter(m=>draft.some(c=>c.metric===m&&!c.allowMissing));
+
       if(badOrder){
         const sortErr=(isCN?'A 股档案没有':'当前股票池没有')+metrics[badOrder.metric].short+'排序字段。';
         otherIssues=true;
@@ -274,8 +276,8 @@ function syncRun() {
       }else if(draft.length>8){
         hardBlocked=true;
         pendingMessage='最多同时检查 8 项条件。';
-      }else if(missingConflictQueue.length){
-        pendingMessage='当前草案包含'+missingConflictQueue.map(m=>metrics[m].short).join('、')+'过滤条件，与“保留缺失标的”在三态口径下存在冲突。请在下方选择口径。';
+      }else if(missingConflicts().length){
+        pendingMessage='当前草案包含'+missingConflicts().map(m=>metrics[m].short).join('、')+'过滤条件，与“保留缺失标的”在三态口径下存在冲突。请在下方选择口径。';
       }else if(otherIssues){
         pendingMessage=otherIssueText||readyMsg;
       }else{
@@ -286,18 +288,26 @@ function syncRun() {
     };
     const b1=document.createElement('button');b1.className='outline';
     b1.textContent='在原策略上修改（保留'+amb.unmentionedNames+'，执行：'+amb.keepAndAdd.map(describe).join(' 且 ')+'）';
-    b1.onclick=()=>adoptAmbiguous(amb.keepAndAdd,amb.order??'keep','已按原策略修改草案，请核对后执行。');
+    b1.onclick=()=>adoptAmbiguous(amb.keepAndAdd,amb.order??'keep','已按原策略修改草案，请核对后执行。',amb.priorRetention);
     const b2=document.createElement('button');b2.className='outline';
     b2.textContent='新建策略（仅使用本轮条件：'+amb.replaceOnly.map(describe).join(' 且 ')+'）';
     b2.onclick=()=>adoptAmbiguous(amb.replaceOnly,amb.order??null,'已改用新建策略草案，请核对后执行。');
     box.append(b1,b2);$('message').append(box);
   }
-  if(missingConflictQueue.length&&!changed&&!profitQuestion&&!ambiguousFollowUp&&!choiceQueue.length){
-    const m=missingConflictQueue[0], shortName=metrics[m].short;
+  const [conflictMetric]=missingConflicts();
+  if(conflictMetric&&!hardBlocked&&!changed&&!profitQuestion&&!ambiguousFollowUp&&!choiceQueue.length){
+    const m=conflictMetric, shortName=metrics[m].short;
     const box=document.createElement('div');box.className='clarification';
-    box.textContent='“保留'+shortName+'缺失标的”与当前'+shortName+'过滤条件存在三态冲突，请选择口径：';
+    box.textContent='你希望保留缺'+shortName+'的股票。加上这项门槛后，这些股票该怎么处理？';
+    if(!err&&!otherIssues&&!growthProposal&&missingConflicts().length===1){
+      const withMissing=draft.map(c=>c.metric===m?{...c,allowMissing:true}:c);
+      const affected=screen(data.stocks,withMissing).filter(r=>r.state==='pass'&&!usableValue(m,r.stock[m]));
+      const impact=document.createElement('p');
+      impact.textContent='按其余条件，缺'+shortName+'放行会比严格筛选多选 '+affected.length+' 只'+
+        (affected.length?'，例如 '+affected.slice(0,3).map(r=>r.stock.name+' '+r.stock.code).join('、'):'')+'。';
+      box.append(impact);
+    }
     const resolveConflict=()=>{
-      missingConflictQueue.shift();
       refreshBlocking();
       renderCards();
     };
@@ -336,7 +346,7 @@ function syncRun() {
     };
     box.append(bAllow,bDrop,bStrict);$('message').append(box);
   }
-  if (needsAcknowledgment && !choiceQueue.length && !missingConflictQueue.length && !ambiguousFollowUp && !profitQuestion && !changed && !err) {
+  if (needsAcknowledgment && !choiceQueue.length && !missingConflicts().length && !ambiguousFollowUp && !profitQuestion && !changed && !err) {
     const btn=document.createElement('button');
     btn.textContent=offerFinancialMarket?'仅按已识别条件筛 A 股':growthProposal?'仅用其他已识别条件':'确认采用下列条件';btn.className='outline';
     btn.onclick=()=>{otherIssues=false;otherIssueText='';offerFinancialMarket=false;growthProposal=null;refreshBlocking('已确认仅使用下列条件。');renderCards();};
@@ -390,7 +400,9 @@ function parse() {
   allowFullPool=false;
   hardBlocked=false;
   draftOrder=p.order ?? (p.keepOrder ? (p.ignored?.includes(sortKey) ? null : 'keep') : null);
-  draftRetainMissing=(p.retainMissing??[]).filter(m=>allowed.includes(m));
+  // Follow-up edits carry the missing-data preference even when it had no filter card.
+  const priorRetention=appliedRetainMissing.filter(m=>!p.ignored?.includes(m));
+  draftRetainMissing=[...new Set([...(p.keepOrder!==undefined?priorRetention:[]),...(p.retainMissing??[])])].filter(m=>allowed.includes(m));
   if(p.order&&!allowed.includes(p.order.metric)){
     const sortErr='当前股票池没有'+metrics[p.order.metric].short+'排序字段。';
     if(!p.messages.some(m=>m.includes('排序字段')))p.messages.push(sortErr);
@@ -417,15 +429,14 @@ function parse() {
   }
   if(!isCN&&p.conditions.some(c=>!allowed.includes(c.metric))){p.conditions=p.conditions.filter(c=>allowed.includes(c.metric));p.status='clarify';p.messages.push('台股归档缺少对应行情字段。');}
   choiceQueue=[...(p.choices??[])];
-  missingConflictQueue=(p.missingConflicts??[]).filter(m=>allowed.includes(m));
-  ambiguousFollowUp=p.ambiguousFollowUp??null;
+  ambiguousFollowUp=p.ambiguousFollowUp?{...p.ambiguousFollowUp,priorRetention}:null;
   profitQuestion=!!p.profitQuestion; growthProposal=p.proposal??null;
-  const nonInteractiveMsgs=(p.messages??[]).filter(m=>!m.includes('三态口径下存在冲突')&&!m.includes('请确认是在原策略上修改'));
+  const nonInteractiveMsgs=p.status==='ready'?[]:(p.messages??[]).filter(m=>!m.includes('三态口径下存在冲突')&&!m.includes('请确认是在原策略上修改'));
   otherIssues=nonInteractiveMsgs.length>0;
   otherIssueText=nonInteractiveMsgs.join(' ');
   const single=p.status==='blocked'?null:companyQuestion(parsedText,data.stocks,currency);
   if(single){
-    offerFinancialMarket=false;draft=[];growthProposal=null;missingConflictQueue=[];ambiguousFollowUp=null;choiceQueue=[];profitQuestion=false;otherIssues=false;otherIssueText='';hardBlocked=true;
+    offerFinancialMarket=false;draft=[];growthProposal=null;ambiguousFollowUp=null;choiceQueue=[];profitQuestion=false;otherIssues=false;otherIssueText='';hardBlocked=true;
     pendingMessage=single.error||'已按当前快照核对 '+single.stock.name+'。研究股票池时，请输入筛选条件。';
     refreshBlocking();renderCards();
     const missingNamed=isCN&&/市盈率|估值|市净率|股息率|营收|每股收益|每股盈余|EPS/i.test(parsedText);
@@ -437,6 +448,7 @@ function parse() {
   draft=p.conditions.map(c=>confirmedProfitHandoff&&c.metric==='eps'&&c.evidence==='基本每股盈余大于0元'
     ? {...c,source:'confirmed',evidence:'原句「'+confirmedProfitHandoff.original+'」，已选择台股公司盈利口径'}
     : {...c});
+  draftRetainMissing=[...new Set([...draftRetainMissing,...draft.filter(c=>c.allowMissing).map(c=>c.metric)])];
   hardBlocked=p.status==='blocked'||(p.status==='clarify'&&!draft.length&&!pendingQuestions()&&!explicitOrder());
   pendingMessage=(p.messages||[]).join(' ') || (choiceQueue.length?'请确认研究口径。':profitQuestion?'请确认“赚钱”的含义。':growthProposal?'需要先确认经营指标。':'中文意图模型已生成草案。建议阈值可修改，请核对后执行。');
   if(confirmedProfitHandoff&&p.status==='ready')pendingMessage='已切换台股，并沿用你确认的公司盈利口径。请核对条件后执行。';
@@ -468,7 +480,9 @@ $('query').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!compo
 $('addRule').onclick=()=>{
   if(draft.length>=8){pendingMessage='最多同时检查 8 个条件。';syncRun();return;}
   allowFullPool=false;
-  draft.push({metric:isCN?'vol':'pe',op:'lte',value:isCN?30:25,source:'manual'});if(!blocking)pendingMessage='条件已修改，执行筛选后更新结果。';renderCards();
+  draft.push({metric:isCN?'vol':'pe',op:'lte',value:isCN?30:25,source:'manual'});
+  refreshBlocking('条件已修改，执行筛选后更新结果。');
+  renderCards();
 };
 function replaceThreshold(i,value,why) {
   draft[i]={...draft[i],value,source:'manual',evidence:why};
@@ -480,9 +494,7 @@ $('cards').onclick=e=>{
   const b=e.target.closest('[data-remove]');
   if(b){
     draft.splice(Number(b.dataset.remove),1);
-    const hadConflict=missingConflictQueue.length>0;
-    missingConflictQueue=missingConflictQueue.filter(m=>draft.some(r=>r.metric===m&&!r.allowMissing));
-    refreshBlocking(hadConflict&&!missingConflictQueue.length?'已删除冲突条件，请核对草案后执行。':'已删除条件，请核对草案后执行。');
+    refreshBlocking('已删除条件，请核对草案后执行。');
     renderCards();
   }
 };
@@ -495,11 +507,9 @@ $('cards').addEventListener('input',e=>{
   const prevMetric=c.metric;
   c[f]=f==='value'?(el.value===''?NaN:Number(el.value)):el.value;
   if(f==='metric'&&c.metric!==prevMetric){
+    if(c.allowMissing&&!draft.some(r=>r.metric===prevMetric))draftRetainMissing=draftRetainMissing.filter(m=>m!==prevMetric);
     delete c.allowMissing;
-    draftRetainMissing=draftRetainMissing.filter(m=>m!==prevMetric);
-    const hadConflict=missingConflictQueue.length>0;
-    missingConflictQueue=missingConflictQueue.filter(m=>draft.some(r=>r.metric===m&&!r.allowMissing));
-    refreshBlocking(hadConflict&&!missingConflictQueue.length?'已更换指标并解除原缺数冲突，请核对草案后执行。':'条件已修改，执行筛选后更新结果。');
+    refreshBlocking('条件已修改，执行筛选后更新结果。');
   }
   if(f==='metric'&&c.metric==='industry'){c.op='eq';c.value=17;}else if(f==='metric'&&c.op==='neq'){c.op='lte';}
   c.source='manual';c.evidence='';
@@ -516,6 +526,7 @@ $('run').onclick=()=>{
   const next=screen(data.stocks,draft);delta=hasRun?difference(results,next):[];
   previousLabel=hasRun?(applied.map(describe).join('，')||'全池'):'';
   applied=draft.map(c=>({...c}));appliedRetainMissing=[...draftRetainMissing];results=next;hasRun=true;tab='pass';page=0;$('stockSearch').value='';
+  if(!draft.length)allowFullPool=true;
   draftOrder='keep';
   pendingMessage='条件已执行。修改阈值再执行，可查看哪些股票进出。';syncRun();renderResults();drawPlot();
   $('resultTitle').scrollIntoView({block:'start',behavior:'instant'});
@@ -551,7 +562,12 @@ function renderResults() {
   for(const btn of document.querySelectorAll('.sort-btn')){
     btn.dataset.dir=columnMetric(btn.dataset.sort)===sortKey?(sortDir===1?'desc':sortDir===-1?'asc':''):'';
   }
-  page=Math.min(page,Math.max(0,Math.ceil(list.length/pageSize)-1));
+  const totalPages=Math.ceil(list.length/pageSize);
+  page=Math.min(page,Math.max(0,totalPages-1));
+  $('pageTotal').textContent=String(totalPages);
+  $('pageNumber').value=totalPages?String(page+1):'';
+  $('pageNumber').max=String(Math.max(1,totalPages));
+  $('pageNumber').disabled=$('jumpPage').disabled=totalPages<=1;
   const visible=list.slice(page*pageSize,(page+1)*pageSize);
   if(!visible.some(r=>r.stock.code===focusedCode))focusedCode=visible[0]?.stock.code??'';
   $('prevPage').disabled=!page;$('nextPage').disabled=(page+1)*pageSize>=list.length;
@@ -582,6 +598,14 @@ document.querySelector('thead').onclick=e=>{
   page=0;renderResults();
 };
 $('stockSearch').oninput=()=>{page=0;renderResults();};
+$('pagination').onsubmit=e=>{
+  e.preventDefault();
+  const input=$('pageNumber');
+  if(input.disabled||!input.reportValidity())return;
+  page=input.valueAsNumber-1;
+  renderResults();
+};
+$('pageNumber').onfocus=e=>e.target.select();
 $('prevPage').onclick=()=>{if(page>0)page--;renderResults();};
 $('nextPage').onclick=()=>{page++;renderResults();};
 $('continueRule').onclick=()=>{
@@ -681,7 +705,7 @@ function showEvidence(r){
 function restoreRulesToDraft(rules, label, snapshot, order=null) {
   draftOrder=order&&allowed.includes(order.metric)&&[1,-1].includes(order.dir)?{metric:order.metric,dir:order.dir}:null;
   allowFullPool=false;hardBlocked=false;otherIssues=false;otherIssueText='';
-  draftRetainMissing=[];missingConflictQueue=[];ambiguousFollowUp=null;
+  draftRetainMissing=[...new Set(rules.filter(c=>c.allowMissing).map(c=>c.metric))];ambiguousFollowUp=null;
   transferredQuery=null;confirmedProfitHandoff=null;currencyAccepted=false;
   draft=rules.map(c=>({...c,source:c.allowMissing?'confirmed':'manual',evidence:label}));
   parsedText=rules.map(describe).concat(draftOrder?[metrics[draftOrder.metric].short+(draftOrder.dir===-1?'升序':'降序')]:[]).join('，');$('query').value=parsedText;
