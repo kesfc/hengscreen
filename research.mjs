@@ -50,3 +50,8 @@ export function storeStrategy(storage,name,snapshot,rules,id=crypto.randomUUID()
   storage.setItem(prefix+id,JSON.stringify(card));
   return card;
 }
+export function removeStrategy(storage,key) {
+  if(typeof key!=='string'||!key.startsWith(prefix))return false;
+  storage.removeItem(key);
+  return true;
+}
