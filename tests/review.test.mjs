@@ -427,6 +427,8 @@ test('并列行业继承排除范围；显式保留和非行业条件结束继�
 test('追问显式包含端点，未指定端点时保持原有严格口径',()=>{
   for(const [start,edit,expected] of [
     ['市盈率低于25倍','市盈率改为25倍及以下','lte'],
+    ['市盈率低于20倍','把市盈率上限改为不超过25倍','lte'],
+    ['市盈率不超过25倍','市盈率上限收紧到严格低于25倍','lt'],
     ['收盘价高于10元','收盘价改为10元及以上','gte'],
     ['市盈率低于20倍','市盈率上限改为25倍','lt'],
     ['收盘价高于8元','收盘价下限改为10元','gt'],
@@ -434,5 +436,29 @@ test('追问显式包含端点，未指定端点时保持原有严格口径',()=
     const first=parseIntent(start);
     const p=parseFollowUp(edit+'，其他条件不变',first.conditions);
     assert.equal(p.status,'ready',edit);assert.equal(p.conditions[0].op,expected);
+  }
+});
+
+test('局部行业排除须列明排除对象并停止，不能生成正向条件',()=>{
+  const sector='收盘价低于30元的半导体股';
+  for(const join of ['和','、']){
+    for(const terms of [['金融股',sector],[sector,'金融股'],[sector]]){
+      const p=parseIntent('排除'+terms.join(join));
+      assert.equal(p.status,'blocked');
+      assert.deepEqual(p.conditions,[]);
+      assert.deepEqual(p.choices,[]);
+      for(const term of terms)assert.ok(p.messages.join('').includes('「'+term+'」'));
+    }
+  }
+});
+test('台股归档的行业名可直接用于并列排除',async()=>{
+  const {stocks}=JSON.parse(await readFile(new URL('../dist/data/listed.json',import.meta.url)));
+  for(const [code,sector] of new Map(stocks.map(s=>[s.industry,s.sector]))){
+    if(!industries[code]||sector.startsWith('交易所行业代码'))continue;
+    const other=code===2?17:2;
+    const otherLabel=other===2?'食品工業':'金融保險業';
+    const p=parseIntent('排除'+sector+'和'+otherLabel+'，市盈率不超過25倍');
+    assert.equal(p.status,'ready',sector);
+    assert.deepEqual(p.conditions.map(c=>[c.metric,c.op,c.value]),[['industry','neq',code],['industry','neq',other],['pe','lte',25]],sector);
   }
 });

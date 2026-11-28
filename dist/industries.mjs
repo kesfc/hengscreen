@@ -14,14 +14,21 @@ export function mentionsIndustry(text){
 // Industry names can themselves contain 及. Tokenize full names before list connectors.
 const industryTokens=new RegExp(Object.values(industries).join('|')+'|(以及|和|与|、|(?<!以)及(?!以))','gu');
 export function scopeIndustryExclusions(text){
-  let start=0, connector='', excludes=false, result='';
+  let start=0, connector='', excludes=false, result='', qualified=false;
+  const excludedObjects=[];
   const append=end=>{
     const term=text.slice(start,end).trim();
+    const object=term.replace(/^(?:请)?(?:排除|剔除|不要|不考虑|不含|别选|非)\s*/,'');
+    const explicitExclusion=object!==term;
     const bare=excludes&&industryRule('排除'+term);
     const rule=bare||industryRule(term);
+    const qualifiedTerm=(excludes||explicitExclusion)&&!rule&&mentionsIndustry(object)&&
+      /的|里面|之中|当中|里|中|[<>≤≥\d]|低于|高于|超过/.test(object);
+    if(qualifiedTerm)qualified=true;
+    if(qualifiedTerm||rule?.op==='neq')excludedObjects.push(object);
     // Introduce a clause boundary so the existing parser sees the inherited operator explicitly.
     result+=bare?'，排除'+term:connector+text.slice(start,end);
-    excludes=rule?.op==='neq';
+    excludes=qualifiedTerm||rule?.op==='neq';
   };
   for(const match of text.matchAll(industryTokens)){
     if(!match[1])continue;
@@ -29,7 +36,7 @@ export function scopeIndustryExclusions(text){
     connector=match[1];start=match.index+connector.length;
   }
   append(text.length);
-  return result;
+  return {text:result, qualifiedObjects:qualified?excludedObjects:null};
 }
 
 export function splitIndustryUnion(text){

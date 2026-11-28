@@ -38,8 +38,8 @@ function readEditorRule(evidence) {
 
 const metricNames = {pe: '市盈率', vol: '20 日年化波动率', growth:'单月营收同比', eps:'基本每股盈余', periodReturn:'20 日涨跌幅', close:'收盘价', dayReturn:'当日涨跌幅', pb:'市净率', divYield:'历史股息率'};
 const metricAliases = {pe: /市盈率|市盈倍数|本益比|\bp\s*\/?\s*e\b|估值/i, vol: /波动/};
-const traditional = Object.fromEntries(Array.from('價穩漲跌動選個於過與買賣獲薦裡處營縮較數業勢風險資產請暫篩為臺萬億').map(
-  (char, i) => [char, Array.from('价稳涨跌动选个于过与买卖获荐里处营缩较数业势风险资产请暂筛为台万亿')[i]]
+const traditional = Object.fromEntries(Array.from('價穩漲跌動選個於過與買賣獲薦裡處營縮較數業勢風險資產請暫篩為臺萬億膠車紡織纖維運閒電組機纜醫療學紙鋼鐵綠環腦週邊設備導體網資訊務燃氣觀貿貨雲灣託憑證盤').map(
+  (char, i) => [char, Array.from('价稳涨跌动选个于过与买卖获荐里处营缩较数业势风险资产请暂筛为台万亿胶车纺织纤维运闲电组机缆医疗学纸钢铁绿环脑周边设备导体网资讯务燃气观贸货云湾托凭证盘')[i]]
 ));
 const digits = {'零':0,'〇':0,'一':1,'二':2,'两':2,'三':3,'四':4,'五':5,'六':6,'七':7,'八':8,'九':9};
 const places = {'十':10,'百':100,'千':1000};
@@ -63,8 +63,13 @@ function chineseNumber(word) {
   return decimal ? String(value) + '.' + Array.from(decimal, char => digits[char]).join('') : String(value);
 }
 
+function normalizeWriting(text) {
+  return Array.from(text.normalize('NFKC'), char => traditional[char] ?? char).join('')
+    .replace(/通信网路/g,'通信网络');
+}
+
 function normalize(text) {
-  const value = Array.from(text.normalize('NFKC'), char => traditional[char] ?? char).join('')
+  const value = normalizeWriting(text)
     .replace(/[寬緊調鬆餘閾條變將]/g, char => ({寬:'宽',緊:'紧',調:'调',鬆:'松',餘:'余',閾:'阈',條:'条',變:'变',將:'将'})[char])
     .replace(/百分之([零〇一二两三四五六七八九十百千\d.点]+)/g, '$1%');
   return value.replace(chineseDigits, (word, offset, full) => {
@@ -278,8 +283,15 @@ export function parseIntent(text, defaults = {pe:25, vol:30}, classifier = class
     return finish('clarify');
   }
   let previousMetric = null;
-  const scopedText=text.split(/([，,；;。！？!?\n]|并且|而且|同时|并满足|且|但是|但)/u)
-    .map(scopeIndustryExclusions).join('');
+  const segments=normalizeWriting(text).split(/([，,；;。！？!?\n]|并且|而且|同时|并满足|且|但是|但)/u);
+  const scopes=segments.map(scopeIndustryExclusions);
+  const qualified=scopes.find(scope=>scope.qualifiedObjects);
+  if(qualified){
+    const objects=qualified.qualifiedObjects.map(object=>'「'+object+'」').join('、');
+    messages.push('你要排除'+objects+'。当前条件卡只能排除整个行业，无法只排除其中符合条件的股票。请改写排除范围后重新解析。');
+    return finish('blocked');
+  }
+  const scopedText=scopes.map(scope=>scope.text).join('');
   const clauses=scopedText.split(/[，,；;。！？!?\n]/u).flatMap(part=>{
     const raw=part.trim();
     if(readEditorRule(raw))return [raw];
@@ -639,7 +651,7 @@ const commandPattern = new RegExp(
   '^(?:麻烦|请|再|帮我|只|仅|把|将)*' +
   '(收盘价|当日涨跌幅|市净率|股息率|基本每股盈余|每股收益|EPS|20日涨跌幅|营收同比|单月营收同比|市盈率|本益比|估值|P\\/?E|(?:(?:近|过去|最近)?20(?:个)?(?:交易)?[日天])?(?:年化|历史)?波动率|波动)' +
   '(?:的)?(上限|下限|阈值|门槛|条件)?(?:再)?(' + editVerbs + ')(?:到|至|为|成)' +
-  '(' + numberPattern + ')(元|倍|%)?(及以下|或以下|以下|以内|及以上|或以上|以上)?(?:吧)?$', 'i'
+  '(' + comparatorPattern + ')?(' + numberPattern + ')(元|倍|%)?(及以下|或以下|以下|以内|及以上|或以上|以上)?(?:吧)?$', 'i'
 );
 const boundMatches = {
   上限: ['lt','lte'],
@@ -798,15 +810,20 @@ export function parseFollowUp(text, applied, currency = 'TWD') {
     .filter(clause => clause && !keepClause.test(clause));
   if (clauses.length === 1 && commandPattern.test(clauses[0])) {
     const parsed = clauses[0].match(commandPattern);
-    const [, name, boundary, verb, numeric, specifiedUnit, dirSuffix] = parsed;
+    const [, name, boundary, verb, prefix, numeric, specifiedUnit, dirSuffix] = parsed;
     const metric = name==='收盘价'?'close':name==='当日涨跌幅'?'dayReturn':name==='市净率'?'pb':name==='股息率'?'divYield':/盈余|每股收益|EPS/i.test(name)?'eps':name.includes('涨跌幅')?'periodReturn':name.includes('营收')?'growth':name.includes('波动')?'vol':'pe';
     const target = metrics[metric];
     if (specifiedUnit && specifiedUnit !== target.unit) return explain(target.label + '请使用单位“' + target.unit + '”。');
     const suffixBoundary = dirSuffix ? (dirSuffix.endsWith('上') ? '下限' : '上限') : null;
-    if (boundary && boundMatches[boundary] && suffixBoundary && boundary !== suffixBoundary) {
-      return explain('调整描述中的「' + boundary + '」与「' + dirSuffix + '」方向不一致，请核对。');
+    const suffixOp=dirSuffix?(suffixBoundary==='上限'?'lte':'gte'):null;
+    const prefixOp=comparatorMap.get(prefix);
+    if(prefixOp&&suffixOp&&prefixOp!==suffixOp)return explain('前后两个比较词不一致，请明确是否包含端点以及比较方向。');
+    const explicitOp=prefixOp||suffixOp;
+    const side=Object.keys(boundMatches).find(key=>boundMatches[key].includes(explicitOp));
+    if (boundMatches[boundary] && explicitOp && boundary!==side) {
+      return explain('调整描述中的「' + boundary + '」与「' + (prefix||dirSuffix) + '」方向不一致，请核对。');
     }
-    const effectiveBoundary = (boundary && boundMatches[boundary]) ? boundary : suffixBoundary;
+    const effectiveBoundary = boundMatches[boundary] ? boundary : side;
     const indexes = applied.map((rule, i) => ({rule, i})).filter(({rule}) => rule.metric === metric);
     if (!indexes.length) return explain('上次已执行条件里没有' + target.short + '。请新增该条件，或重新输入完整策略。');
     const matches = effectiveBoundary
@@ -817,10 +834,11 @@ export function parseFollowUp(text, applied, currency = 'TWD') {
     const {rule, i} = matches[0];
     const value = Number(numeric);
     if(target.unit==='%'&&!specifiedUnit&&value!==0&&Math.abs(value)<1)return explain('目标值未写百分号。请明确写为 '+value+'% 或 '+Number((value*100).toPrecision(15))+'%。');
-    const nextOp=dirSuffix?(suffixBoundary==='上限'?'lte':'gte'):rule.op;
+    const nextOp=explicitOp||rule.op;
+    if(nextOp==='eq'&&rule.op!=='eq')return explain('要将范围改为精确值，请在条件编辑器中改为等于。');
     if (value === rule.value && nextOp===rule.op) return explain(target.short + '已经是这个阈值，请给出不同的目标值。');
     const upperBound = boundMatches.上限.includes(rule.op);
-    const direction = value===rule.value?'放宽':rule.op === 'eq' ? '平移' : (value > rule.value) === upperBound ? '放宽' : '收紧';
+    const direction = value===rule.value?(nextOp==='lte'||nextOp==='gte'?'放宽':'收紧'):rule.op === 'eq' ? '平移' : (value > rule.value) === upperBound ? '放宽' : '收紧';
     const intent = /放宽|放松/.test(verb) ? '放宽' : /收紧|收窄/.test(verb) ? '收紧' : null;
     const previous = operators[rule.op].symbol + ' ' + rule.value + target.unit;
     if (intent && intent !== direction) {
