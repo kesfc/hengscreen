@@ -58,6 +58,10 @@ let offerFinancialMarket=false, companyProfitQuery='';
 let growthProposal=null, otherIssues=false, revenueWarning='';
 function describe(c) { if(c.metric==='industry')return (c.op==='eq'?'保留':'排除')+industries[c.value]; return metrics[c.metric].short + ' ' + operators[c.op].symbol + ' ' + c.value + metrics[c.metric].unit; }
 function evidenceValue(c) {
+  if(['dayReturn','periodReturn'].includes(c.metric)&&c.actual===c.value&&
+     operators[c.op].test(c.actual,c.value)!==(c.state==='pass')){
+    return '约 '+String(c.actual)+'（精确比较见区间首末价格）';
+  }
   const rounded=num(c.actual);
   const agrees=value=>operators[c.op].test(value,c.value)===(c.state==='pass');
   if(agrees(Number(rounded.replaceAll(',',''))))return rounded;
@@ -258,7 +262,7 @@ function parse() {
   companyProfitQuery=p.companyProfitQuery??'';
   if(!isCN&&p.conditions.some(c=>!allowed.includes(c.metric))){p.conditions=p.conditions.filter(c=>allowed.includes(c.metric));p.status='clarify';p.messages.push('台股归档缺少对应行情字段。');}
   choiceQueue=[...(p.choices??[])];profitQuestion=!!p.profitQuestion; growthProposal=p.proposal??null;otherIssues=p.messages.length>0;
-  const single=p.status==='blocked'?null:companyQuestion(parsedText,data.stocks);
+  const single=p.status==='blocked'?null:companyQuestion(parsedText,data.stocks,currency);
   if(single){
     offerFinancialMarket=false;draft=[];growthProposal=null;blocking=true;needsAcknowledgment=false;
     pendingMessage=single.error||'已按当前快照核对 '+single.stock.name+'。研究股票池时，请输入筛选条件。';

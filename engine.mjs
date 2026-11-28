@@ -1,3 +1,4 @@
+import {comparePriceReturn} from './price-return.mjs';
 import {industries} from './industries.mjs';
 export const metrics = {
   lastPrice:{label:'最新成交价',short:'最新成交价',unit:'元',definition:'扶摇快照 last_price，币种为人民币。'},
@@ -53,6 +54,16 @@ export function validate(conditions) {
   }
   return '';
 }
+export function matchesRule(stock,rule) {
+  const actual=stock[rule.metric];
+  if(!usableValue(rule.metric,actual))return false;
+  if(actual===rule.value&&(rule.metric==='dayReturn'||rule.metric==='periodReturn')){
+    const start=rule.metric==='dayReturn'?stock.previousClose:stock.closes?.[0]?.close;
+    if(start>0&&stock.close>0)return operators[rule.op].test(comparePriceReturn(stock.close,start,rule.value),0);
+  }
+  return operators[rule.op].test(actual,rule.value);
+}
+
 export function screen(stocks, conditions) {
   const error = conditions.length && validate(conditions);
   if (error) throw Error(error);
@@ -60,7 +71,7 @@ export function screen(stocks, conditions) {
     const checks = conditions.map(c => {
       const actual = stock[c.metric];
       const missing = !usableValue(c.metric,actual);
-      return { ...c, actual, state: missing ? 'unknown' : operators[c.op].test(actual, c.value) ? 'pass' : 'fail' };
+      return { ...c, actual, state: missing ? 'unknown' : matchesRule(stock,c) ? 'pass' : 'fail' };
     });
     // A definite failure suffices to exclude, even if another input is missing.
     const state = checks.some(c => c.state === 'fail') ? 'fail' : checks.some(c => c.state === 'unknown') ? 'unknown' : 'pass';
