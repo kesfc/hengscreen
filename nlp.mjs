@@ -58,7 +58,7 @@ const suffixPattern = new RegExp('(' + numberPattern + ')' + unit + '\\s*(及以
 const rangePattern = new RegExp('(' + numberPattern + ')' + unit + '\\s*(?:至|到|~|–|-|—)\\s*(' + numberPattern + ')' + unit, 'i');
 
 // Only discard grammar surrounding a bound. Any remaining qualifier still needs evidence.
-const requestLead = /^(?:请)?(?:(?:我)?(?:想要|想找|想看|想选)|帮我找|寻找|筛选|选出|找出|挑选|挑|找|要求|希望)?\s*/;
+const requestLead = /^(?:请)?(?:(?:我)?(?:想要|想找|想看|想选)|只要|只选|帮我找|寻找|筛选|选出|找出|挑选|挑|找|要求|希望)?\s*/;
 function uncheckedText(text) {
   return text.trim().replace(requestLead, '')
     .replace(/^(?:介于|落在|范围在|在)\s*/, '')
