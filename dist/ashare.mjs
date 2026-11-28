@@ -51,11 +51,15 @@ export function parseAShare(text,applied=[]){
   const messages=p.messages.map(adaptMessage);
   const unavailableSort=p.order&&!aMetrics.includes(p.order.metric);
   if(unavailableSort)messages.push('A 股档案没有'+metrics[p.order.metric].short+'排序字段。');
+  const unavailableRetain=(p.retainMissing??[]).filter(m=>!aMetrics.includes(m));
+  if(unavailableRetain.length)messages.push('这份 A 股行情归档不含'+unavailableRetain.map(m=>metrics[m].short).join('、')+'字段。');
+  const retainMissing=(p.retainMissing??[]).filter(m=>aMetrics.includes(m));
+  const missingConflicts=(p.missingConflicts??[]).filter(m=>aMetrics.includes(m));
 
   if(missing.length||p.proposal)messages.push('这份 A 股行情归档缺少'+[...new Set([...missing.map(c=>metrics[c.metric].short),...(p.proposal?['财务披露']:[])])].join('、')+'字段。');
   const choices=(p.choices??[]).map(q=>({...q,options:q.options.filter(([,m])=>aMetrics.includes(m))})).filter(q=>q.options.length);
   const droppedChoices=(p.choices?.length??0)>choices.length;
   if(droppedChoices)messages.push('这项要求需要财报或估值证据。可改查收盘价、历史涨跌或波动率。');
-  const canReviewFinancials=(missing.length>0||!!p.proposal||droppedChoices)&&!/(?:[AB]\s*股|沪|深|京|台股|港股|美股|\d{6})/i.test(text)&&p.messages.length===0;
-  return {...p,order:unavailableSort?null:p.order,canReviewFinancials,conditions:filtered,proposal:null,choices,messages,status:unavailableSort||missing.length||p.proposal||p.choices?.length?'clarify':p.status};
+  const canReviewFinancials=(missing.length>0||unavailableRetain.length>0||!!p.proposal||droppedChoices)&&!/(?:[AB]\s*股|沪|深|京|台股|港股|美股|\d{6})/i.test(text)&&p.messages.length===0;
+  return {...p,order:unavailableSort?null:p.order,retainMissing,missingConflicts,canReviewFinancials,conditions:filtered,proposal:null,choices,messages,status:unavailableSort||unavailableRetain.length||missing.length||p.proposal||p.choices?.length||missingConflicts.length?'clarify':p.status};
 }

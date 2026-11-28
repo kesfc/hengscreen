@@ -51,6 +51,11 @@ test('保存的是条件快照，读取时略过损坏条目，各次保存互�
   assert.equal(removeStrategy(storage,'other.key'),false);
   assert.equal(removeStrategy(storage,'hengscreen.strategy.v1.one'),true);
   assert.equal(readStrategies(storage).length,1);
+  storeStrategy(storage,'带排序策略','2026-11-27',[base[0]],'sorted','tw',{metric:'pe',dir:1});
+  storeStrategy(storage,'默认顺序策略','2026-11-27',[base[0]],'default','tw',null);
+  const loaded=readStrategies(storage);
+  assert.deepEqual(loaded.find(x=>x.name==='带排序策略').order,{metric:'pe',dir:1});
+  assert.equal(loaded.find(x=>x.name==='默认顺序策略').order,undefined);
 });
 test('监控任务持久化基线名单并按规则复核新进与移出',()=>{
   const values=new Map();

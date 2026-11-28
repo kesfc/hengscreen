@@ -100,6 +100,9 @@
 .sort-btn[data-dir=asc]::after{content:"↑";opacity:1;color:var(--accent)}
 .chg-pos{color:var(--pos)}
 .chg-neg{color:var(--neg)}
+.na{color:#94a3b8;font-weight:400}
+.missing-row{color:var(--muted);font-size:12px;background:#fafbfd}
+.na-block{color:var(--muted);font-size:13px;margin:8px 0}
 .table-wrap td svg{display:block}
 .stock-name{background:transparent;padding:0;color:var(--ink);font-weight:620}
 .code{display:inline-block;margin-left:5px;font-size:11px;color:var(--muted)}

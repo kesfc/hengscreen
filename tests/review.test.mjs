@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
 import {parseIntent,parseFollowUp} from '../dist/nlp.mjs';
+import {screen,usableValue} from '../dist/engine.mjs';
+import {prepareUniverse} from '../dist/universe.mjs';
 import {verifyValuation} from '../dist/exchange.mjs';
 import {fetchFuyaoQuote} from '../scripts/fuyao-quote.mjs';
 test('审查原句中的相反偏好与跨分句营收上下限均不能执行',()=>{
@@ -101,4 +104,124 @@ test('排序与过滤分开表达，百分数澄清前不执行',()=>{
  assert.equal(parseIntent('年化波动率低于0.3%').status,'ready');
  const base=parseIntent('市盈率不超过20倍，收盘价低于30元');
  assert.deepEqual(parseFollowUp('把市盈率上限改为15倍，其他条件保持',base.conditions).conditions.map(c=>c.value),[15,30]);
+});
+test('多轮撤销旧条件不残留，纯改排序保留原过滤，保留缺失与专筛缺失分流',async()=>{
+ const tw=prepareUniverse(JSON.parse(await readFile(new URL('../dist/data/listed.json',import.meta.url),'utf8'))).stocks;
+ const peOnly=parseIntent('市盈率低于15倍').conditions;
+ const revokeAll=parseFollowUp('不需要考虑市盈率，收盘价从低到高排列',peOnly);
+ assert.equal(revokeAll.status,'ready');
+ assert.deepEqual(revokeAll.conditions,[]);
+ assert.deepEqual(revokeAll.order,{metric:'close',dir:-1});
+ const allRows=screen(tw,revokeAll.conditions);
+ assert.equal(allRows.filter(r=>r.state==='pass').length,1098);
+ assert.equal(allRows.filter(r=>r.state==='fail').length,0);
+ assert.equal(allRows.filter(r=>r.state==='unknown').length,0);
+
+ const peAndPrice=parseIntent('市盈率低于15倍，收盘价低于30元').conditions;
+ const revokePe=parseFollowUp('不需要考虑市盈率，收盘价从低到高排列',peAndPrice);
+ assert.equal(revokePe.status,'ready');
+ assert.deepEqual(revokePe.conditions.map(c=>[c.metric,c.op,c.value]),[['close','lt',30]]);
+ assert.deepEqual(revokePe.order,{metric:'close',dir:-1});
+ const priceRows=screen(tw,revokePe.conditions);
+ const pricePassCodes=new Set(priceRows.filter(r=>r.state==='pass').map(r=>r.stock.code));
+ assert.equal(pricePassCodes.size,466);
+ assert.equal(priceRows.filter(r=>r.state==='fail').length,631);
+ assert.equal(priceRows.filter(r=>r.state==='unknown').length,1);
+ assert.ok(pricePassCodes.has('1101'));
+ assert.ok(pricePassCodes.has('1218'));
+
+ // Positive control: sort-only follow-up keeps prior filters intact.
+ const sortOnly=parseFollowUp('收盘价从低到高排列',peAndPrice);
+ assert.equal(sortOnly.status,'ready');
+ assert.deepEqual(sortOnly.conditions.map(c=>[c.metric,c.op,c.value]),[['pe','lt',15],['close','lt',30]]);
+ assert.deepEqual(sortOnly.order,{metric:'close',dir:-1});
+ assert.equal(screen(tw,sortOnly.conditions).filter(r=>r.state==='pass').length,136);
+
+ // Revocation without sort keeps remaining condition, or clarifies when nothing remains.
+ const revokeNoSort=parseFollowUp('不需要考虑市盈率',peAndPrice);
+ assert.equal(revokeNoSort.status,'ready');
+ assert.deepEqual(revokeNoSort.conditions.map(c=>c.metric),['close']);
+ assert.equal(parseFollowUp('不需要考虑市盈率',peOnly).status,'clarify');
+
+ // Inclusive missing retention vs exclusive missing-only filter.
+ const retain=parseIntent('挑收盘价低于30元的，市盈率缺失的也要保留');
+ assert.equal(retain.status,'ready');
+ assert.deepEqual(retain.conditions.map(c=>[c.metric,c.op,c.value]),[['close','lt',30]]);
+ assert.deepEqual(retain.retainMissing,['pe']);
+ const retainRows=screen(tw,retain.conditions).filter(r=>r.state==='pass');
+ assert.equal(retainRows.length,466);
+ assert.equal(retainRows.filter(r=>!usableValue('pe',r.stock.pe)).length,171);
+
+ for(const q of ['我只要PE缺失的','只要市盈率缺失的股票','只保留市盈率缺失的','市盈率低于15倍，市盈率缺失的也要保留']){
+   assert.equal(parseIntent(q).status,'clarify',q);
+ }
+});
+test('同句组合增删条件、继承缺数冲突、多指标撤销与取消排序准确判定',async()=>{
+ const tw=prepareUniverse(JSON.parse(await readFile(new URL('../dist/data/listed.json',import.meta.url),'utf8'))).stocks;
+ const twoRules=parseIntent('市盈率低于15倍，收盘价低于30元').conditions;
+ const expected179=new Set(screen(tw,[{metric:'close',op:'lt',value:30},{metric:'divYield',op:'gt',value:3}]).filter(r=>r.state==='pass').map(r=>r.stock.code));
+ assert.equal(expected179.size,179);
+ assert.ok(expected179.has('1101'));
+ assert.ok(expected179.has('1218'));
+
+ // Add + remove in all phrasings must produce exact 179/909/10.
+ for(const q of [
+   '再加上股息率大于3%，同时去掉市盈率条件',
+   '增加股息率大于3%，不需要考虑市盈率',
+   '去掉市盈率条件，再加上股息率大于3%',
+   '不用考虑市盈率，股息率大于3%，其他条件不变'
+ ]){
+   const p=parseFollowUp(q,twoRules);
+   assert.equal(p?.status,'ready',q);
+   assert.deepEqual(p.conditions.map(c=>[c.metric,c.op,c.value]),[['close','lt',30],['divYield','gt',3]],q);
+   const rows=screen(tw,p.conditions);
+   assert.deepEqual(['pass','fail','unknown'].map(s=>rows.filter(r=>r.state===s).length),[179,909,10],q);
+   assert.deepEqual(new Set(rows.filter(r=>r.state==='pass').map(r=>r.stock.code)),expected179,q);
+ }
+
+ // Positive control: add only keeps both PE and price -> 94/980/24.
+ const addOnly=parseFollowUp('再加上股息率大于3%，其他条件不变',twoRules);
+ assert.equal(addOnly.status,'ready');
+ const rows94=screen(tw,addOnly.conditions);
+ assert.deepEqual(['pass','fail','unknown'].map(s=>rows94.filter(r=>r.state===s).length),[94,980,24]);
+
+ // Ambiguous revoke + new metric without "再加上/其他条件不变" or "只要" must clarify instead of silently dropping price.
+ const amb=parseFollowUp('不需要考虑市盈率，股息率大于3%',twoRules);
+ assert.equal(amb?.status,'clarify');
+ assert.ok(amb.ambiguousFollowUp);
+ assert.deepEqual(amb.ambiguousFollowUp.keepAndAdd.map(c=>c.metric),['close','divYield']);
+ assert.deepEqual(amb.ambiguousFollowUp.replaceOnly.map(c=>c.metric),['divYield']);
+
+ // Inherited missing-value conflict MUST clarify regardless of clause order, and both user-chosen resolutions produce exact sets.
+ for(const q of [
+   '市盈率缺失的也要保留，按收盘价从低到高排列',
+   '按收盘价从低到高排列，市盈率缺失的也要保留',
+   '市盈率缺失的也要保留'
+ ]){
+   const p=parseFollowUp(q,twoRules);
+   assert.equal(p?.status,'clarify',q);
+   assert.deepEqual(p.missingConflicts,['pe'],q);
+ }
+ // Resolution A: allow missing PE -> 307/791/0 (includes 1218 and all 170 other missing-PE stocks under close<30).
+ const allowRules=twoRules.map(c=>c.metric==='pe'?{...c,allowMissing:true}:c);
+ const rows307=screen(tw,allowRules);
+ assert.deepEqual(['pass','fail','unknown'].map(s=>rows307.filter(r=>r.state===s).length),[307,791,0]);
+ const pass307=rows307.filter(r=>r.state==='pass');
+ assert.equal(pass307.filter(r=>!usableValue('pe',r.stock.pe)).length,171);
+ assert.ok(pass307.some(r=>r.stock.code==='1218'));
+ assert.ok(!pass307.some(r=>r.stock.code==='1101'));
+
+ // Same-turn contradiction, multi-metric removal, and clear-order follow-ups.
+ assert.equal(parseIntent('市盈率低于15倍，不需要考虑市盈率，只要收盘价低于30元').status,'clarify');
+ for(const q of ['去掉市盈率和收盘价条件，按股息率降序','不看市盈率，也不看收盘价，按股息率降序']){
+   const p=parseFollowUp(q,twoRules);
+   assert.equal(p?.status,'ready',q);
+   assert.deepEqual(p.conditions,[],q);
+   assert.deepEqual(p.order,{metric:'divYield',dir:1},q);
+ }
+ const clearOrd=parseFollowUp('取消市盈率排序，其他条件不变',[{metric:'close',op:'lt',value:30}]);
+ assert.equal(clearOrd?.status,'ready');
+ assert.equal(clearOrd.order,null);
+ assert.equal(clearOrd.keepOrder,false);
+ assert.deepEqual(clearOrd.conditions.map(c=>c.metric),['close']);
 });
