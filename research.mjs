@@ -30,6 +30,13 @@ export function nextBoundary(rows, rules, i) {
   return {value,added:diff.filter(d=>d.kind==='added').map(d=>d.current.stock)};
 }
 
+function savedRetention(rules, retainMissing) {
+  const declared=Array.isArray(retainMissing)?retainMissing:[];
+  // Older records can only establish a preference through an explicitly approved card.
+  const approved=rules.filter(c=>c.allowMissing===true).map(c=>c.metric);
+  return [...new Set([...declared,...approved].filter(m=>typeof m==='string'&&Object.hasOwn(metrics,m)))];
+}
+
 const prefix='hengscreen.strategy.v1.';
 export function readStrategies(storage) {
   const entries=[];
@@ -40,15 +47,15 @@ export function readStrategies(storage) {
       const raw=JSON.parse(storage.getItem(key));
       if(!raw||typeof raw.name!=='string'||!Array.isArray(raw.rules)||!raw.rules.length||raw.rules.length>8||validate(raw.rules))continue;
       if(typeof raw.snapshot!=='string'||typeof raw.savedAt!=='string')continue;
-      entries.push({...raw,key});
+      entries.push({...raw,retainMissing:savedRetention(raw.rules,raw.retainMissing),key});
     }catch(error){if(!(error instanceof SyntaxError||error instanceof TypeError))throw error;}
   }
   return entries.sort((a,b)=>b.savedAt.localeCompare(a.savedAt));
 }
-export function storeStrategy(storage,name,snapshot,rules,id=crypto.randomUUID(),market='tw',order=null) {
+export function storeStrategy(storage,name,snapshot,rules,id=crypto.randomUUID(),market='tw',order=null,retainMissing=[]) {
   const cleanName=name.trim().slice(0,60);
   if(!cleanName||rules.length>8||validate(rules)) throw Error('请填写名称并保存一组有效条件。');
-  const card={name:cleanName,market,snapshot,savedAt:new Date().toISOString(),rules:rules.map(({metric,op,value,allowMissing})=>allowMissing?{metric,op,value,allowMissing:true}:{metric,op,value})};
+  const card={name:cleanName,market,snapshot,savedAt:new Date().toISOString(),retainMissing:savedRetention(rules,retainMissing),rules:rules.map(({metric,op,value,allowMissing})=>allowMissing?{metric,op,value,allowMissing:true}:{metric,op,value})};
   if(order&&Object.hasOwn(metrics,order.metric)&&[1,-1].includes(order.dir))card.order={metric:order.metric,dir:order.dir};
   storage.setItem(prefix+id,JSON.stringify(card));
   return card;
@@ -71,17 +78,17 @@ export function readMonitors(storage) {
       if(!raw||typeof raw.name!=='string'||!Array.isArray(raw.rules)||!raw.rules.length||raw.rules.length>8||validate(raw.rules))continue;
       if(typeof raw.snapshot!=='string'||typeof raw.savedAt!=='string'||!monitorTriggers.has(raw.trigger))continue;
       if(!Array.isArray(raw.baselineCodes)||raw.baselineCodes.some(c=>typeof c!=='string'))continue;
-      entries.push({...raw,baselineCount:raw.baselineCodes.length,key});
+      entries.push({...raw,retainMissing:savedRetention(raw.rules,raw.retainMissing),baselineCount:raw.baselineCodes.length,key});
     }catch(error){if(!(error instanceof SyntaxError||error instanceof TypeError))throw error;}
   }
   return entries.sort((a,b)=>b.savedAt.localeCompare(a.savedAt));
 }
-export function storeMonitor(storage,name,snapshot,rules,baselineCodes,{id=crypto.randomUUID(),market='tw',trigger='membership'}={}) {
+export function storeMonitor(storage,name,snapshot,rules,baselineCodes,{id=crypto.randomUUID(),market='tw',trigger='membership',retainMissing=[]}={}) {
   const cleanName=String(name??'').trim().slice(0,60);
   if(!cleanName||!Array.isArray(rules)||!rules.length||rules.length>8||validate(rules)||!monitorTriggers.has(trigger)||!Array.isArray(baselineCodes))
     throw Error('请填写监控名称并基于一组有效条件创建任务。');
   const codes=[...new Set(baselineCodes.filter(c=>typeof c==='string'&&c.trim()))].sort();
-  const task={name:cleanName,market,snapshot,trigger,savedAt:new Date().toISOString(),rules:rules.map(({metric,op,value,allowMissing})=>allowMissing?{metric,op,value,allowMissing:true}:{metric,op,value}),baselineCodes:codes,baselineCount:codes.length};
+  const task={name:cleanName,market,snapshot,trigger,savedAt:new Date().toISOString(),retainMissing:savedRetention(rules,retainMissing),rules:rules.map(({metric,op,value,allowMissing})=>allowMissing?{metric,op,value,allowMissing:true}:{metric,op,value}),baselineCodes:codes,baselineCount:codes.length};
   storage.setItem(monitorPrefix+id,JSON.stringify(task));
   return {...task,key:monitorPrefix+id};
 }
