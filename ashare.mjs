@@ -62,6 +62,10 @@ export function parseAShare(text,applied=[]){
   const filtered=sourceConditions.filter(c=>aMetrics.includes(c.metric));
   const unavailableSort=p.order&&!aMetrics.includes(p.order.metric);
   if(unavailableSort)messages.push('A 股档案没有'+metrics[p.order.metric].short+'排序字段。');
+  if(ambiguousFollowUp?.order&&!aMetrics.includes(ambiguousFollowUp.order.metric)){
+    if(!unavailableSort)messages.push('A 股档案没有'+metrics[ambiguousFollowUp.order.metric].short+'排序字段。');
+    ambiguousFollowUp={...ambiguousFollowUp,order:null,orderRejected:true};
+  }
   const unavailableRetain=(p.retainMissing??[]).filter(m=>!aMetrics.includes(m));
   if(unavailableRetain.length)messages.push('这份 A 股行情归档不含'+unavailableRetain.map(m=>metrics[m].short).join('、')+'字段。');
   const retainMissing=(p.retainMissing??[]).filter(m=>aMetrics.includes(m));

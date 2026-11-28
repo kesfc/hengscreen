@@ -53,12 +53,20 @@ if(!isCN){
 }
 const stateText = {pass:'符合',fail:'未通过',unknown:'缺数据'};
 let fuyaoAvailable=false;
-let data, draft = [], applied = [], pendingMessage = '', parsedText = '', blocking = false, needsAcknowledgment = false, hasRun = false;
+let data, draft = [], applied = [], pendingMessage = '', parsedText = '', blocking = false, hardBlocked = false, needsAcknowledgment = false, hasRun = false;
 let results = [], currentList = [], delta = [], tab = 'all', exampleIndex = 0, compareCodes = [], previousLabel = '';
 let page=0, focusedCode='', choiceQueue=[], missingConflictQueue=[], ambiguousFollowUp=null, profitQuestion=false, parseTimer, exportTimer, composing=false;
 const pageSize=10, maxCompare=4;
 let sortKey='', sortDir=0, draftOrder=null, allowFullPool=false, draftRetainMissing=[], appliedRetainMissing=[];
-const explicitOrder=()=>draftOrder&&typeof draftOrder==='object'?draftOrder:null;
+const explicitOrder=()=>draftOrder&&typeof draftOrder==='object'&&allowed.includes(draftOrder.metric)?draftOrder:null;
+const pendingQuestions=()=>profitQuestion||choiceQueue.length>0||!!growthProposal||!!ambiguousFollowUp||missingConflictQueue.length>0;
+function refreshBlocking(readyMsg=''){
+  const unresolved=pendingQuestions();
+  blocking=hardBlocked||unresolved||otherIssues;
+  needsAcknowledgment=!hardBlocked&&!profitQuestion&&!choiceQueue.length&&!ambiguousFollowUp&&!missingConflictQueue.length&&(otherIssues||!!growthProposal)&&draft.length>0;
+  if(!blocking&&readyMsg)pendingMessage=readyMsg;
+  else if(blocking&&otherIssues&&!unresolved&&otherIssueText)pendingMessage=otherIssueText;
+}
 const columnMetric=key=>key==='colA'?(isCN?'dayReturn':'pe'):key==='colB'?(isCN?'periodReturn':'growth'):key;
 const orderLabel=o=>metrics[o.metric].short+(o.dir===-1?'升序':'降序')+'，缺值置后';
 function missingNote(rows, retainedMetrics, rules) {
@@ -71,7 +79,7 @@ function missingNote(rows, retainedMetrics, rules) {
   }).join('；');
 }
 let offerFinancialMarket=false, companyProfitQuery='';
-let growthProposal=null, otherIssues=false, revenueWarning='';
+let growthProposal=null, otherIssues=false, otherIssueText='', revenueWarning='';
 function describe(c) {
   if(c.metric==='industry')return (c.op==='eq'?'保留':'排除')+industries[c.value];
   return metrics[c.metric].short + ' ' + operators[c.op].symbol + ' ' + c.value + metrics[c.metric].unit + (c.allowMissing?'（缺数放行）':'');
@@ -162,10 +170,11 @@ function syncRun() {
   const err = unsupportedRule ? '当前市场归档缺少' + metrics[unsupportedRule.metric].short + '字段。' : (order || allowFullPool) && !draft.length ? '' : validate(draft);
   const transferredMoney=transferredQuery===parsedText&&!currencyAccepted
     ?draft.filter(c=>metrics[c.metric].unit==='元'&&!(c.source==='confirmed'&&c.metric==='eps'&&c.value===0)): [];
-  $('run').disabled = blocking || changed || !!err || transferredMoney.length>0;
+  const hasPending=hardBlocked||pendingQuestions()||otherIssues;
+  $('run').disabled = hasPending || blocking || changed || !!err || transferredMoney.length>0;
   const msg = changed ? '正在理解新输入。已执行的结果保留在右侧。' : (blocking ? [pendingMessage,draft.length && err].filter(Boolean).join(' ') : err || pendingMessage);
   $('message').textContent = msg+(order&&!changed?' 排序：'+orderLabel(order)+'。':'');
-  $('message').dataset.kind = (changed || blocking || err || transferredMoney.length) ? 'warn' : '';
+  $('message').dataset.kind = (changed || hasPending || blocking || err || transferredMoney.length) ? 'warn' : '';
   if(transferredMoney.length&&!changed){
     const notice=document.createElement('div');notice.className='clarification';
     notice.textContent='原市场以人民币（CNY）计价。若保留下列数值，台股将按新台币（TWD）执行，未做汇率换算。可先修改阈值：'+transferredMoney.map(describe).join('，')+'。';
@@ -189,8 +198,9 @@ function syncRun() {
     for(const [label,metric,op,value] of question.options){
       const b=document.createElement('button');b.className='outline';b.textContent=label;
       b.onclick=()=>{draft.push({metric,op,value,source:'confirmed',evidence:question.evidence});choiceQueue.shift();
-        blocking=choiceQueue.length>0||!!growthProposal||otherIssues;needsAcknowledgment=otherIssues;
-        pendingMessage='已采用所选口径，请核对阈值。';renderCards();};box.append(b);
+        missingConflictQueue=draftRetainMissing.filter(m=>draft.some(c=>c.metric===m&&!c.allowMissing));
+        pendingMessage=missingConflictQueue.length?'已采用所选口径，请继续确认下方缺数处理方式。':'已采用所选口径，请核对阈值。';
+        refreshBlocking();renderCards();};box.append(b);
     }
     $('message').append(box);
   }
@@ -210,11 +220,12 @@ function syncRun() {
           return;
         }
         profitQuestion=false;
-        if(!metric){ choiceQueue=[];growthProposal=null;blocking=true;needsAcknowledgment=false;pendingMessage='未来回报无法由这份快照判断。可以输入“20日涨跌幅大于0%”查看历史表现，或改写研究条件。'; }
+        if(!metric){ choiceQueue=[];growthProposal=null;missingConflictQueue=[];ambiguousFollowUp=null;hardBlocked=true;pendingMessage='未来回报无法由这份快照判断。可以输入“20日涨跌幅大于0%”查看历史表现，或改写研究条件。';refreshBlocking(); }
         else {
           draft.push({metric,op:'gt',value:0,source:'confirmed',evidence:label});
-          blocking=choiceQueue.length>0||!!growthProposal||otherIssues;needsAcknowledgment=otherIssues;
-          pendingMessage=metrics[metric].definition;
+          missingConflictQueue=draftRetainMissing.filter(m=>draft.some(c=>c.metric===m&&!c.allowMissing));
+          pendingMessage=missingConflictQueue.length?'已采用所选口径，请继续确认下方缺数处理方式。':metrics[metric].definition;
+          refreshBlocking();
         }
         renderCards();
       };box.append(button);
@@ -229,8 +240,9 @@ function syncRun() {
     accept.textContent='采用营收同比 > 0%';
     accept.onclick=()=>{
       draft.push({...growthProposal,source:'confirmed'});growthProposal=null;
-      blocking=otherIssues;needsAcknowledgment=otherIssues;
-      if(!otherIssues)pendingMessage='已采用单月营收同比衡量经营变化，阈值可修改。';
+      missingConflictQueue=draftRetainMissing.filter(m=>draft.some(c=>c.metric===m&&!c.allowMissing));
+      pendingMessage=missingConflictQueue.length?'已采用单月营收同比衡量经营变化，请继续确认下方缺数处理方式。':'已采用单月营收同比衡量经营变化，阈值可修改。';
+      refreshBlocking();
       renderCards();
     };
     box.append(' ',accept);$('message').append(box);
@@ -240,28 +252,36 @@ function syncRun() {
     box.textContent='请确认本轮意图（原策略另含'+amb.unmentionedNames+'条件）：';
     const adoptAmbiguous=(chosenRules,chosenOrder,readyMsg)=>{
       const unsupported=chosenRules.filter(c=>!allowed.includes(c.metric));
+      const badOrder=chosenOrder&&typeof chosenOrder==='object'&&!allowed.includes(chosenOrder.metric)?chosenOrder:null;
       draft=chosenRules.filter(c=>allowed.includes(c.metric)).map(c=>({...c}));
-      draftOrder=chosenOrder;
+      draftOrder=badOrder||amb.orderRejected?null:chosenOrder;
       allowFullPool=false;
       draftRetainMissing=(amb.retainMissing??[]).filter(m=>allowed.includes(m));
       ambiguousFollowUp=null;
       missingConflictQueue=draftRetainMissing.filter(m=>draft.some(c=>c.metric===m&&!c.allowMissing));
+      if(badOrder){
+        const sortErr=(isCN?'A 股档案没有':'当前股票池没有')+metrics[badOrder.metric].short+'排序字段。';
+        otherIssues=true;
+        if(!otherIssueText.includes(sortErr))otherIssueText=[otherIssueText,sortErr].filter(Boolean).join(' ');
+      }
       if(unsupported.length){
         const names=[...new Set(unsupported.map(c=>metrics[c.metric].short))].join('、');
         offerFinancialMarket=isCN&&!/(?:[AB]\s*股|沪|深|京|台股|港股|美股|\d{6})/i.test(parsedText);
-        otherIssues=true;blocking=true;needsAcknowledgment=draft.length>0&&!missingConflictQueue.length;
-        pendingMessage=(isCN?'这份 A 股行情归档缺少':'台股归档缺少')+names+'字段。';
+        const fieldErr=(isCN?'这份 A 股行情归档缺少':'台股归档缺少')+names+'字段。';
+        otherIssues=true;
+        if(!otherIssueText.includes(fieldErr))otherIssueText=[otherIssueText,fieldErr].filter(Boolean).join(' ');
+        pendingMessage=otherIssueText;
       }else if(draft.length>8){
-        otherIssues=true;blocking=true;needsAcknowledgment=false;
+        hardBlocked=true;
         pendingMessage='最多同时检查 8 项条件。';
       }else if(missingConflictQueue.length){
-        blocking=true;needsAcknowledgment=false;
         pendingMessage='当前草案包含'+missingConflictQueue.map(m=>metrics[m].short).join('、')+'过滤条件，与“保留缺失标的”在三态口径下存在冲突。请在下方选择口径。';
+      }else if(otherIssues){
+        pendingMessage=otherIssueText||readyMsg;
       }else{
-        blocking=choiceQueue.length>0||!!growthProposal||otherIssues;
-        needsAcknowledgment=otherIssues;
         pendingMessage=readyMsg;
       }
+      refreshBlocking();
       renderCards();
     };
     const b1=document.createElement('button');b1.className='outline';
@@ -278,8 +298,7 @@ function syncRun() {
     box.textContent='“保留'+shortName+'缺失标的”与当前'+shortName+'过滤条件存在三态冲突，请选择口径：';
     const resolveConflict=()=>{
       missingConflictQueue.shift();
-      blocking=missingConflictQueue.length>0||choiceQueue.length>0||!!growthProposal||otherIssues;
-      needsAcknowledgment=otherIssues;
+      refreshBlocking();
       renderCards();
     };
     const bAllow=document.createElement('button');bAllow.className='outline';
@@ -320,7 +339,7 @@ function syncRun() {
   if (needsAcknowledgment && !choiceQueue.length && !missingConflictQueue.length && !ambiguousFollowUp && !profitQuestion && !changed && !err) {
     const btn=document.createElement('button');
     btn.textContent=offerFinancialMarket?'仅按已识别条件筛 A 股':growthProposal?'仅用其他已识别条件':'确认采用下列条件';btn.className='outline';
-    btn.onclick=()=>{blocking=false;offerFinancialMarket=false;growthProposal=null;needsAcknowledgment=false;pendingMessage='已确认仅使用下列条件。';renderCards();};
+    btn.onclick=()=>{otherIssues=false;otherIssueText='';offerFinancialMarket=false;growthProposal=null;refreshBlocking('已确认仅使用下列条件。');renderCards();};
     $('message').append(' ',btn);
   }
   drawPreview();
@@ -369,10 +388,19 @@ function parse() {
   if(transferredQuery!==parsedText){transferredQuery=null;currencyAccepted=false;}
   const p=isCN?parseAShare(parsedText,hasRun?applied:[]):parseFollowUp(parsedText,hasRun?applied:[]) ?? parseIntent(parsedText);
   allowFullPool=false;
+  hardBlocked=false;
   draftOrder=p.order ?? (p.keepOrder ? (p.ignored?.includes(sortKey) ? null : 'keep') : null);
   draftRetainMissing=(p.retainMissing??[]).filter(m=>allowed.includes(m));
-  if(explicitOrder()&&!allowed.includes(explicitOrder().metric)){
-    p.messages.push('当前股票池没有该排序字段。');p.status='clarify';draftOrder=null;
+  if(p.order&&!allowed.includes(p.order.metric)){
+    const sortErr='当前股票池没有'+metrics[p.order.metric].short+'排序字段。';
+    if(!p.messages.some(m=>m.includes('排序字段')))p.messages.push(sortErr);
+    p.status='clarify';draftOrder=null;
+  }
+  if(p.ambiguousFollowUp?.order&&!allowed.includes(p.ambiguousFollowUp.order.metric)){
+    const sortErr=(isCN?'A 股档案没有':'当前股票池没有')+metrics[p.ambiguousFollowUp.order.metric].short+'排序字段。';
+    if(!p.messages.some(m=>m.includes('排序字段')))p.messages.push(sortErr);
+    p.ambiguousFollowUp={...p.ambiguousFollowUp,order:null,orderRejected:true};
+    p.status='clarify';draftOrder=null;
   }
   offerFinancialMarket=!!p.canReviewFinancials;
   companyProfitQuery=p.companyProfitQuery??'';
@@ -394,11 +422,12 @@ function parse() {
   profitQuestion=!!p.profitQuestion; growthProposal=p.proposal??null;
   const nonInteractiveMsgs=(p.messages??[]).filter(m=>!m.includes('三态口径下存在冲突')&&!m.includes('请确认是在原策略上修改'));
   otherIssues=nonInteractiveMsgs.length>0;
+  otherIssueText=nonInteractiveMsgs.join(' ');
   const single=p.status==='blocked'?null:companyQuestion(parsedText,data.stocks,currency);
   if(single){
-    offerFinancialMarket=false;draft=[];growthProposal=null;missingConflictQueue=[];ambiguousFollowUp=null;blocking=true;needsAcknowledgment=false;
+    offerFinancialMarket=false;draft=[];growthProposal=null;missingConflictQueue=[];ambiguousFollowUp=null;choiceQueue=[];profitQuestion=false;otherIssues=false;otherIssueText='';hardBlocked=true;
     pendingMessage=single.error||'已按当前快照核对 '+single.stock.name+'。研究股票池时，请输入筛选条件。';
-    renderCards();
+    refreshBlocking();renderCards();
     const missingNamed=isCN&&/市盈率|估值|市净率|股息率|营收|每股收益|每股盈余|EPS/i.test(parsedText);
     if(!single.error && !missingNamed && single.rules.every(c=>allowed.includes(c.metric)))showEvidence(screen([single.stock],single.rules)[0]);
     else if(!single.error){pendingMessage='这个市场没有题述字段，不能据此核验个股。';renderCards();}
@@ -408,22 +437,15 @@ function parse() {
   draft=p.conditions.map(c=>confirmedProfitHandoff&&c.metric==='eps'&&c.evidence==='基本每股盈余大于0元'
     ? {...c,source:'confirmed',evidence:'原句「'+confirmedProfitHandoff.original+'」，已选择台股公司盈利口径'}
     : {...c});
-  blocking=p.status==='blocked'||(p.status==='clarify' && !draft.length)||missingConflictQueue.length>0||!!ambiguousFollowUp;
-  needsAcknowledgment=p.status==='clarify' && draft.length>0 && !missingConflictQueue.length && !ambiguousFollowUp;
+  hardBlocked=p.status==='blocked'||(p.status==='clarify'&&!draft.length&&!pendingQuestions()&&!explicitOrder());
   pendingMessage=(p.messages||[]).join(' ') || (choiceQueue.length?'请确认研究口径。':profitQuestion?'请确认“赚钱”的含义。':growthProposal?'需要先确认经营指标。':'中文意图模型已生成草案。建议阈值可修改，请核对后执行。');
   if(confirmedProfitHandoff&&p.status==='ready')pendingMessage='已切换台股，并沿用你确认的公司盈利口径。请核对条件后执行。';
-  if(p.status==='clarify' && draft.length) {
-    // Require explicit acknowledgement before running a partial interpretation.
-    blocking=true;
-  }
   if(validate(draft)&&draft.length){
-    const unresolved=p.messages.filter(m=>!/冲突|同时要求|没有交集|相互矛盾/.test(m));
+    const unresolved=nonInteractiveMsgs.filter(m=>!/冲突|同时要求|没有交集|相互矛盾/.test(m));
     otherIssues=unresolved.length>0;
-    if(p.status!=='blocked'){
-      blocking=profitQuestion||!!growthProposal||choiceQueue.length>0||otherIssues;
-      needsAcknowledgment=otherIssues;
-    }
+    otherIssueText=unresolved.join(' ');
   }
+  refreshBlocking();
   renderCards();
 }
 function modified() {
@@ -455,7 +477,14 @@ function replaceThreshold(i,value,why) {
 $('cards').onclick=e=>{
   const rank=e.target.closest('[data-rank]');
   if(rank){replaceThreshold(Number(rank.dataset.rank),Number(rank.dataset.value),rank.textContent);return;}
-  const b=e.target.closest('[data-remove]');if(b){draft.splice(Number(b.dataset.remove),1);if(!blocking)pendingMessage='已删除条件，请核对草案后执行。';renderCards();}
+  const b=e.target.closest('[data-remove]');
+  if(b){
+    draft.splice(Number(b.dataset.remove),1);
+    const hadConflict=missingConflictQueue.length>0;
+    missingConflictQueue=missingConflictQueue.filter(m=>draft.some(r=>r.metric===m&&!r.allowMissing));
+    refreshBlocking(hadConflict&&!missingConflictQueue.length?'已删除冲突条件，请核对草案后执行。':'已删除条件，请核对草案后执行。');
+    renderCards();
+  }
 };
 $('preview').onclick=e=>{
   const b=e.target.closest('[data-relax]');
@@ -468,7 +497,9 @@ $('cards').addEventListener('input',e=>{
   if(f==='metric'&&c.metric!==prevMetric){
     delete c.allowMissing;
     draftRetainMissing=draftRetainMissing.filter(m=>m!==prevMetric);
+    const hadConflict=missingConflictQueue.length>0;
     missingConflictQueue=missingConflictQueue.filter(m=>draft.some(r=>r.metric===m&&!r.allowMissing));
+    refreshBlocking(hadConflict&&!missingConflictQueue.length?'已更换指标并解除原缺数冲突，请核对草案后执行。':'条件已修改，执行筛选后更新结果。');
   }
   if(f==='metric'&&c.metric==='industry'){c.op='eq';c.value=17;}else if(f==='metric'&&c.op==='neq'){c.op='lte';}
   c.source='manual';c.evidence='';
@@ -478,8 +509,10 @@ $('cards').addEventListener('input',e=>{
 });
 $('run').onclick=()=>{
   if($('run').disabled)return;
+  const ord=explicitOrder();
   if(draftOrder===null){sortKey='';sortDir=0;}
-  else if(draftOrder&&typeof draftOrder==='object'){sortKey=draftOrder.metric;sortDir=draftOrder.dir;}
+  else if(ord){sortKey=ord.metric;sortDir=ord.dir;}
+  if(sortKey&&!allowed.includes(sortKey)){sortKey='';sortDir=0;}
   const next=screen(data.stocks,draft);delta=hasRun?difference(results,next):[];
   previousLabel=hasRun?(applied.map(describe).join('，')||'全池'):'';
   applied=draft.map(c=>({...c}));appliedRetainMissing=[...draftRetainMissing];results=next;hasRun=true;tab='pass';page=0;$('stockSearch').value='';
@@ -647,7 +680,7 @@ function showEvidence(r){
 };
 function restoreRulesToDraft(rules, label, snapshot, order=null) {
   draftOrder=order&&allowed.includes(order.metric)&&[1,-1].includes(order.dir)?{metric:order.metric,dir:order.dir}:null;
-  allowFullPool=false;
+  allowFullPool=false;hardBlocked=false;otherIssues=false;otherIssueText='';
   draftRetainMissing=[];missingConflictQueue=[];ambiguousFollowUp=null;
   transferredQuery=null;confirmedProfitHandoff=null;currencyAccepted=false;
   draft=rules.map(c=>({...c,source:c.allowMissing?'confirmed':'manual',evidence:label}));
