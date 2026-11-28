@@ -43,3 +43,13 @@ test('明确的营收条件可解析，不能把季度、利润或反向要求�
   const question=companyQuestion('台积电的营收同比超过50%吗',stocks);
   assert.equal(screen([question.stock],question.rules)[0].state,'pass');
 });
+test('负基期月营收保留两期原值与备注并按缺数处理',async()=>{
+  const listed=await fixture('listed'), listedRev=await fixture('listed-revenue');
+  const full=attachRevenues(listed,listedRev);
+  const diamond=full.find(s=>s.code==='6901');
+  assert.equal(diamond.growth,null);
+  assert.ok(diamond.revenue.previous<0);
+  assert.ok(Number.isFinite(diamond.revenue.current));
+  assert.ok(Number.isFinite(diamond.revenue.reported));
+  assert.ok(diamond.revenue.note.length>0);
+});

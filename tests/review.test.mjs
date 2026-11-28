@@ -297,3 +297,116 @@ test('编辑器回填条件重解析保留指标、边界、行业和逐卡缺�
   }
   assert.equal(parseAShare('收盘价 < 30元，市盈率 ≤ 25倍（缺数放行）').status,'clarify');
 });
+
+test('定语修饰数值短语保留可核验阈值并明示标签，非定语残余引用完整未生效原句',()=>{
+  const pb=parseIntent('市净率低于1的破净股，波动率低于30%');
+  assert.equal(pb.status,'clarify');
+  assert.deepEqual(pb.conditions.map(c=>[c.metric,c.op,c.value]),[['pb','lt',1],['vol','lt',30]]);
+  assert.match(pb.messages.join(''),/破净股.*市净率 < 1倍/);
+
+  const pe=parseIntent('市盈率低于15的白马股，波动率低于30%');
+  assert.equal(pe.status,'clarify');
+  assert.deepEqual(pe.conditions.map(c=>[c.metric,c.op,c.value]),[['pe','lt',15],['vol','lt',30]]);
+  assert.match(pe.messages.join(''),/白马股.*市盈率 < 15倍/);
+
+  const t12=parseIntent('想要市净率低于1的破净股，但同时要求过去一年涨了100%以上且波动极小');
+  assert.equal(t12.status,'clarify');
+  assert.deepEqual(t12.conditions.map(c=>[c.metric,c.op,c.value]),[['pb','lt',1],['vol','lte',30]]);
+  assert.match(t12.messages.join(''),/破净股/);
+  assert.match(t12.messages.join(''),/过去1年/);
+
+  const tech=parseIntent('市净率低于1的科技股，波动率低于30%');
+  assert.equal(tech.status,'clarify');
+  assert.deepEqual(tech.conditions.map(c=>c.metric),['vol']);
+  assert.match(tech.messages.join(''),/市净率低于1的科技股/);
+
+  const leftover=parseIntent('市净率低于1连续上涨，波动率低于30%');
+  assert.equal(leftover.status,'clarify');
+  assert.deepEqual(leftover.conditions.map(c=>c.metric),['vol']);
+  assert.match(leftover.messages.join(''),/市净率低于1连续上涨.*连续上涨.*整句数值条件未纳入筛选/);
+});
+
+test('已支持字段口语走澄清不误报未提供，亏损股给出EPS引导，同向显式数值不被建议收紧',async()=>{
+  const tw=prepareUniverse(JSON.parse(await readFile(new URL('../dist/data/listed.json',import.meta.url),'utf8'))).stocks;
+  for(const q of ['分红还行','股息不错','分红不错']){
+    const p=parseIntent(q);
+    assert.equal(p.status,'clarify',q);
+    assert.equal(p.choices.length,1,q);
+    assert.ok(p.choices[0].options.every(o=>o[1]==='divYield'),q);
+    assert.doesNotMatch(p.messages.join(''),/快照未提供/,q);
+    const cn=parseAShare(q);
+    assert.equal(cn.status,'clarify',q);
+    assert.equal(cn.canReviewFinancials,true,q);
+  }
+  const earn=parseIntent('赚钱能力不错');
+  assert.equal(earn.choices.length,1);
+  assert.deepEqual(earn.choices[0].options.map(o=>o[1]),['eps','growth']);
+
+  const noLoss=parseIntent('不要亏损股');
+  assert.equal(noLoss.status,'clarify');
+  assert.equal(noLoss.choices.length,1);
+  assert.deepEqual(noLoss.choices[0].options[0].slice(1),['eps','gt',0]);
+
+  const dedup=parseIntent('不要高估值，PE不超过30');
+  assert.equal(dedup.status,'ready');
+  assert.deepEqual(dedup.conditions.map(c=>[c.metric,c.op,c.value,c.source]),[['pe','lte',30,'explicit']]);
+  assert.equal(screen(tw,dedup.conditions).filter(r=>r.state==='pass').length,720);
+
+  const t04=parseIntent('不要亏损股，也不要高估值，PE不超过30，但别选白酒');
+  assert.equal(t04.status,'clarify');
+  assert.deepEqual(t04.conditions.map(c=>[c.metric,c.op,c.value]),[['pe','lte',30]]);
+  assert.equal(t04.choices.length,1);
+  assert.match(t04.messages.join(''),/别选白酒/);
+
+  const opposite=parseIntent('不要高估值，PE大于30');
+  assert.equal(opposite.status,'clarify');
+  assert.match(opposite.messages.join(''),/冲突/);
+});
+
+test('多轮追问支持以下/以内/以上口语后缀，解析失败时标记保留当前草案',()=>{
+  const applied=parseIntent('市盈率小于25，股息率大于3%，营收同比大于0%').conditions;
+  const relaxed=parseFollowUp('把市盈率放宽到35以下，其他不变',applied);
+  assert.equal(relaxed?.status,'ready');
+  assert.deepEqual(relaxed.conditions.map(c=>[c.metric,c.op,c.value]),[['pe','lt',35],['divYield','gt',3],['growth','gt',0]]);
+
+  const baseVol=parseIntent('市盈率不超过25倍，波动率不超过30%').conditions;
+  const tightened=parseFollowUp('把波动率收紧到25%以内，其他不变',baseVol);
+  assert.equal(tightened?.status,'ready');
+  assert.deepEqual(tightened.conditions.map(c=>[c.metric,c.op,c.value]),[['pe','lte',25],['vol','lte',25]]);
+
+  const wrongDir=parseFollowUp('把市盈率放宽到35以上，其他不变',applied);
+  assert.equal(wrongDir?.status,'clarify');
+  assert.equal(wrongDir.preserveDraft,true);
+
+  const failed=parseFollowUp('把它放宽到50%',applied);
+  assert.equal(failed?.status,'clarify');
+  assert.deepEqual(failed.conditions,[]);
+  assert.equal(failed.preserveDraft,true);
+});
+
+test('行业支持非前缀、等于写法与多行业并集，同行业保留且排除仍判冲突',async()=>{
+  const tw=prepareUniverse(JSON.parse(await readFile(new URL('../dist/data/listed.json',import.meta.url),'utf8'))).stocks;
+  const nonSemi=parseIntent('非半导体，本益比低于20');
+  assert.equal(nonSemi.status,'ready');
+  assert.deepEqual(nonSemi.conditions.map(c=>[c.metric,c.op,c.value]),[['industry','neq',24],['pe','lt',20]]);
+
+  const eqFin=parseIntent('行业等于金融保险业且PE小于10');
+  assert.equal(eqFin.status,'ready');
+  assert.deepEqual(eqFin.conditions.map(c=>[c.metric,c.op,c.value]),[['industry','eq',17],['pe','lt',10]]);
+
+  const nonBank=parseIntent('非银行、非房地产行业，PE低于25');
+  assert.equal(nonBank.status,'clarify');
+  assert.deepEqual(nonBank.conditions.map(c=>[c.metric,c.op,c.value]),[['pe','lt',25]]);
+  assert.match(nonBank.messages.join(''),/非银行/);
+
+  const multi=parseIntent('半导体或光电，市盈率低于25');
+  assert.equal(multi.status,'ready');
+  assert.deepEqual(multi.conditions.map(c=>[c.metric,c.op,c.value]),[['industry','eq',24],['industry','eq',26],['pe','lt',25]]);
+  const rows=screen(tw,multi.conditions);
+  const expected=tw.filter(s=>(s.industry===24||s.industry===26)&&usableValue('pe',s.pe)&&s.pe<25).map(s=>s.code);
+  assert.deepEqual(rows.filter(r=>r.state==='pass').map(r=>r.stock.code),expected);
+  assert.ok(expected.length>0);
+
+  assert.equal(parseIntent('保留半导体业，排除半导体业').status,'clarify');
+  assert.equal(parseIntent('市盈率低于20倍或波动率小于30%').status,'clarify');
+});

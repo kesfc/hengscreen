@@ -33,7 +33,7 @@ export function validate(conditions) {
     const rules = conditions.filter(x => x.metric === key);
     if(key==='industry'){
       const included=rules.filter(r=>r.op==='eq').map(r=>r.value);
-      if(new Set(included).size>1||rules.some(r=>r.op==='neq'&&included.includes(r.value)))return '行业条件相互冲突，请选择同一个保留范围。';
+      if(rules.some(r=>r.op==='neq'&&included.includes(r.value)))return '同一行业不能同时保留和排除，请调整行业条件。';
       continue;
     }
     const suggestions=rules.filter(r=>r.source==='suggested');
@@ -67,10 +67,15 @@ export function matchesRule(stock,rule) {
 export function screen(stocks, conditions) {
   const error = conditions.length && validate(conditions);
   if (error) throw Error(error);
+  const includedIndustries = [...new Set(conditions.filter(c => c.metric === 'industry' && c.op === 'eq').map(c => c.value))];
   return stocks.map(stock => {
     const checks = conditions.map(c => {
       const actual = stock[c.metric];
       const missing = !usableValue(c.metric,actual);
+      if (c.metric === 'industry' && c.op === 'eq' && includedIndustries.length > 1) {
+        const hit = !missing && includedIndustries.includes(actual);
+        return { ...c, actual, missing, unionValues: includedIndustries, state: missing ? (c.allowMissing ? 'pass' : 'unknown') : hit ? 'pass' : 'fail' };
+      }
       return { ...c, actual, missing, state: missing ? (c.allowMissing ? 'pass' : 'unknown') : matchesRule(stock,c) ? 'pass' : 'fail' };
     });
     // A definite failure suffices to exclude, even if another input is missing.

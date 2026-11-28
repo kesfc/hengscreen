@@ -2,7 +2,7 @@ import {parseIntent} from './nlp.mjs';
 
 // A named-company question must never become a market-wide screen.
 export function companyQuestion(text,stocks,currency='TWD') {
-  const phrase=text.trim().replace(/^(请问|帮我查一下|查一下|看看|只看|查看)\s*/,'');
+  const phrase=text.trim().replace(/^(?:请问|帮我查一下|帮我看看|帮我看一下|帮我看|查一下|查一查|查下|查询|看一下|看看|只看|查看|了解一下)\s*/,'');
   let named;
   for(const stock of stocks){
     for(const alias of [stock.name,stock.officialName,stock.code]){
@@ -20,9 +20,16 @@ export function companyQuestion(text,stocks,currency='TWD') {
       ?{stock,rules:p.conditions}:{stock,error:p.messages.join(' ')||'请明确要核验的个股条件。'};
   }
   const {stock,alias}=named;
-  const question=phrase.slice(alias.length).replace(/^\s*的?/,'').replace(/[吗么呢？?。\s]+$/,'').replace(/是否|是不是/,'');
-  if(!question)return {stock,rules:[]};
-  if(/^(?:当日涨跌幅|股息率|市净率|基本每股盈余|每股收益|EPS|20日涨跌幅|营收同比|单月营收同比|市盈率|本益比|近20日年化波动率|年化波动率|波动率|收盘价)(?:是多少|多少|如何)?$/.test(question)) return {stock,rules:[]};
+  const rawQuestion=phrase.slice(alias.length).replace(/^\s*的?/,'').replace(/[吗么呢？?。\s]+$/,'');
+  const hasRelative=/现在|目前|当前|最新|今天|今日|盘中|实时|即时/.test(rawQuestion);
+  const question=rawQuestion.replace(/是否|是不是/,'');
+  if(!question)return {stock,rules:[],hasRelative};
+  const strippedRel=question.replace(/^(?:现在|目前|当前|最近|近期)(?:的)?/,'');
+  if(/^(?:怎么样|如何|好不好|行不行|情况(?:怎么样|如何)?|基本情况|概况|行情(?:怎么样|如何)?|表现(?:怎么样|如何)?|(?:的)?(?:估值|市盈率|本益比|市净率|股息率|收盘价|价格|股价|业绩|基本面|分红|波动率?)(?:贵不贵|高不高|低不低|稳不稳|好不好|怎么样|如何|合理不合理|合理|便宜不便宜|便宜|贵))$/.test(strippedRel)){
+    const asksMissingValuation=currency==='CNY'&&/市盈率|估值|本益比|市净率|股息率|营收|每股收益|每股盈余|EPS|业绩|基本面|分红/i.test(strippedRel);
+    return {stock,rules:[],hasRelative,generalInquiry:true,asksMissingValuation};
+  }
+  if(/^(?:当日涨跌幅|股息率|市净率|基本每股盈余|每股收益|EPS|20日涨跌幅|营收同比|单月营收同比|市盈率|本益比|近20日年化波动率|年化波动率|波动率|收盘价)(?:是多少|多少|如何)?$/.test(strippedRel)) return {stock,rules:[],hasRelative};
   if(/^(收盘价|当日涨跌幅|股息率|市净率|基本每股盈余|每股收益|EPS|20日涨跌幅|营收同比|单月营收同比|市盈率|本益比|年化波动率|波动率)/.test(question)) {
     const p=parseIntent(question,undefined,undefined,currency);
     if(p.status==='ready'&&!p.order&&p.conditions.length&&p.conditions.every(c=>c.source==='explicit'))return {stock,rules:p.conditions};

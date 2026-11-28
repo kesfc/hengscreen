@@ -44,6 +44,7 @@ export function parseAShare(text,applied=[]){
     .replace('无法用交易所行业完整核验','当前 A 股行情归档不含行业分类字段，无法核验')
     .replace('请分别写明行业和指标；银行、消费、新能源等细分或主题范围需有对应数据。','请移除行业或主题限制，改用价格、涨跌幅或波动率条件。')
     .replace('可写营收同比、每股盈余、历史涨跌、估值、股息率或行业，并说明方向。','当前 A 股档案可写收盘价、当日涨跌幅、20 日涨跌幅或波动率，并说明方向。')
+    .replace(/（例如“股息率大于3%”[^）]*）/g,'。当前 A 股行情归档不含估值、股息或财报字段，可改查收盘价、涨跌幅或波动率')
     .replace('请描述市盈率、历史波动或营收同比的筛选条件。','请描述收盘价、当日涨跌幅、20 日涨跌幅或波动率的筛选条件。');
   if(p.status==='blocked')return {...p,messages:p.messages.map(adaptMessage)};
   let ambiguousFollowUp=p.ambiguousFollowUp??null;
@@ -75,7 +76,8 @@ export function parseAShare(text,applied=[]){
   const choices=(p.choices??[]).map(q=>({...q,options:q.options.filter(([,m])=>aMetrics.includes(m))})).filter(q=>q.options.length);
   const droppedChoices=(p.choices?.length??0)>choices.length;
   if(droppedChoices)messages.push('这项要求需要财报或估值证据。可改查收盘价、历史涨跌或波动率。');
-  const hadOtherMessages=p.messages.some(m=>!m.includes('请确认是在原策略上修改'));
-  const canReviewFinancials=(missing.length>0||unavailableRetain.length>0||!!p.proposal||droppedChoices)&&!/(?:[AB]\s*股|沪|深|京|台股|港股|美股|\d{6})/i.test(text)&&!hadOtherMessages;
+  const financialPrompt=p.messages.some(m=>m.includes('股息率大于3%'));
+  const hadOtherMessages=p.messages.some(m=>!m.includes('请确认是在原策略上修改')&&!m.includes('股息率大于3%'));
+  const canReviewFinancials=(missing.length>0||unavailableRetain.length>0||!!p.proposal||droppedChoices||financialPrompt)&&!/(?:[AB]\s*股|沪|深|京|台股|港股|美股|\d{6})/i.test(text)&&!hadOtherMessages;
   return {...p,ambiguousFollowUp,order:unavailableSort?null:p.order,retainMissing,missingConflicts,canReviewFinancials,conditions:filtered,proposal:null,choices,messages,status:unavailableSort||unavailableRetain.length||missing.length||p.proposal||p.choices?.length||missingConflicts.length||ambiguousFollowUp?'clarify':p.status};
 }

@@ -11,10 +11,31 @@ export function mentionsIndustry(text){
   return scopeWords.some(word=>text.includes(word));
 }
 
+export function splitIndustryUnion(text){
+  const trimmed=text.trim();
+  if(/^(?:不等于|不为|不是|不属于|!=|≠|不要|排除|剔除|不考虑|不含|别选|非)/.test(trimmed))return null;
+  const parts=trimmed.split(/\s*(?:或者|或)\s*/).map(x=>x.trim()).filter(Boolean);
+  if(parts.length<2)return null;
+  const stripped=parts.map((part,i)=>{
+    let p=part;
+    if(i===0)p=p.replace(/^(?:请)?(?:(?:我)?(?:想要|想找|想看|想选)|只要|只看|保留|筛选|找|行业\s*(?:等于|为|是|属于|==|=))\s*/,'');
+    if(i===parts.length-1)p=p.replace(/(?:的)?(?:行业|板块|股票|股)$/,'');
+    return p.trim();
+  });
+  if(stripped.every(p=>{const r=industryRule(p);return r&&r.op==='eq';}))return stripped;
+  return null;
+}
+
 export function splitIndustryScope(text){
+  const union=splitIndustryUnion(text);
+  if(union)return union;
   // Recognize a whole exchange industry on either side of a geographic/attributive connector.
   const scoped=text.match(/^(.+?)(?:里面|之中|当中|里|中)(?:的)?(.+)$/);
-  if(scoped&&industryRule(scoped[1]))return [scoped[1],scoped[2]];
+  if(scoped){
+    const scopedUnion=splitIndustryUnion(scoped[1]);
+    if(scopedUnion)return [...scopedUnion,scoped[2]];
+    if(industryRule(scoped[1]))return [scoped[1],scoped[2]];
+  }
   const tail=text.match(/^(.+)的(.+)$/);
   if(tail&&industryRule(tail[2]))return [tail[1],tail[2]];
   if(tail&&industryRule(tail[1]))return [tail[1],tail[2]];
@@ -26,9 +47,15 @@ export function splitIndustryScope(text){
 }
 
 export function industryRule(text){
-  const m=text.match(/^(不要|排除|剔除|不考虑|不含|只要|只看|保留|筛选|找)?(.+?)(?:行业|板块|股票|股)?$/);
+  const raw=text.trim();
+  const cleaned=raw.replace(/^行业\s*(?:(不等于|不为|不是|不属于|!=|≠)|(等于|为|是|属于|==|=))\s*/,'$1$2');
+  const m=cleaned.match(/^(不等于|不为|不是|不属于|!=|≠|不要|排除|剔除|不考虑|不含|别选|非|等于|为|是|属于|==|=|只要|只看|保留|筛选|找)?\s*(.+?)(?:行业|板块|股票|股)?$/);
   if(!m)return null;
-  const code=(Object.hasOwn(aliases,m[2])?aliases[m[2]]:null)??Object.keys(industries).find(k=>industries[k]===m[2]||industries[k].replace(/工业$|业$/,'')===m[2]);
+  const prefix=m[1]??'';
+  const neg=/^(?:不等于|不为|不是|不属于|!=|≠|不要|排除|剔除|不考虑|不含|别选|非)$/.test(prefix);
+  const core=m[2].trim();
+  if(core==='其他'&&!/^(?:保留|排除|等于|不等于|==|=|!=|≠)$/.test(prefix)&&!/(?:行业|板块)$/.test(raw))return null;
+  const code=(Object.hasOwn(aliases,core)?aliases[core]:null)??Object.keys(industries).find(k=>industries[k]===core||industries[k].replace(/工业$|业$/,'')===core);
   if(!code)return null;
-  return {metric:'industry',op:/^(不要|排除|剔除|不考虑|不含)$/.test(m[1])?'neq':'eq',value:Number(code),source:'explicit',evidence:text};
+  return {metric:'industry',op:neg?'neq':'eq',value:Number(code),source:'explicit',evidence:text};
 }

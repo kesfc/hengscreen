@@ -4,7 +4,7 @@
 
 Li Xuebo，*Chinese futures minute-bar and A-share daily price data*，Zenodo v1，2026。作者发布时为该记录选择 CC BY 4.0。本作品抽取 A 股 HDF5 的最后 21 个交易日 close 矩阵和末日前收 previous_close，转换为 JSON，并在浏览器计算派生指标。源档案及数据字典可按 DOI 核对。[数据记录](https://doi.org/10.5281/zenodo.22234132) · [许可](https://creativecommons.org/licenses/by/4.0/)
 
-原始 SHA-256 为 `606a5f5ac1ec00542778fec1254f9e59d6666e24b9f0321eadf10556c8f41198`。复采方式为安装 numpy 与 h5py，下载记录中的 china_ashare_daily_prices_2005_2026.h5，执行 `python scripts/collect-ashare.py 文件路径`。脚本验证散列并关联[巨潮资讯代码目录](https://www.cninfo.com.cn/new/data/szse_stock.json)。目录名称可能随时间变化；查询日写入 namesRetrieved，原始价格数值可单独复现。
+原始 SHA-256 为 `606a5f5ac1ec00542778fec1254f9e59d6666e24b9f0321eadf10556c8f41198`。复采方式为安装 numpy 与 h5py，下载记录中的 china_ashare_daily_prices_2005_2026.h5，执行 `python scripts/collect-ashare.py 文件路径`。脚本验证散列并关联[巨潮资讯代码目录](https://www.cninfo.com.cn/new/data/szse_stock.json)。目录查询日写入 `namesRetrieved`（2026-11-27），晚于行情快照日（2026-08-14）；2026-08-14 之后发生的更名或 ST/*ST 风险警示状态变化可能反映在 11 月目录简称中，因此简称仅用于代码检索，不作为 2026-08-14 当日的历史 ST 状态依据，原始价格数值可单独复现。
 
 期末价取 close 的最后一行，当日涨跌幅用当日 close 与 previous_close 计算。20 日价格涨跌幅用同一证券期末与期初 close 之比减一。年化波动率用 20 个相邻 close 的简单收益率，样本标准差乘 √252。衍生百分数乘 100，比较采用未舍入值；任一必需观察值无效时该指标为空。来源 5,385 个代码中有 1 档 CDR（689009），经巨潮目录核对后排除，保留 5,384 只 A 股。此池不代表最新交易所上市名录。资料没有具体复权口径，产品不另作复权，不将价格变动解释为含分红的投资收益。
 
@@ -70,6 +70,6 @@ node scripts/verify-twse-data.mjs --online
 
 ## 月营收来源与复算
 
-台湾证券交易所的上市公司 2026 年 10 月营收汇总表于 2026-11-17 出表，早于行情快照日期。归档保留固定池 18 家公司的当月和上年同月营业收入（千新台币）、官方同比百分数与公司备注。“营收同比”按（当月收入 − 上年同月收入）÷ 上年同月收入 × 100 计算。每股分别核对交易所 JSON 和 CSV 的源字段，再用两期数据复算官方同比。银行、金控与实业公司的收入构成有差异，查看单月同比时应同时看公司披露备注。[开放数据集与许可说明](https://data.gov.tw/dataset/18420) · [交易所 JSON](https://openapi.twse.com.tw/v1/opendata/t187ap05_L) · [官方 CSV](https://mopsfin.twse.com.tw/opendata/t187ap05_L.csv)
+台湾证券交易所的上市公司 2026 年 10 月营收汇总表于 2026-11-17 出表，早于行情快照日期。公开全市场归档 `dist/data/listed-revenue.json` 保留全部 1,091 条上市公司的当月和上年同月营业收入（千新台币）、官方同比百分数与公司备注（在 1,098 项名录中可复算有效同比 1,085 项；对上年同月为负或零导致同比缺乏财务可比性的记录，如 6901 鑽石投資，个股详情保留两期原值与公司披露备注，并按缺数处理）；回归夹具 `dist/data/revenue.json` 另保留 18 家历史对照样本。“营收同比”按（当月收入 − 上年同月收入）÷ 上年同月收入 × 100 计算。每股分别核对交易所 JSON 和 CSV 的源字段，再用两期数据复算官方同比。银行、金控与实业公司的收入构成有差异，查看单月同比时应同时看公司披露备注。[开放数据集与许可说明](https://data.gov.tw/dataset/18420) · [交易所 JSON](https://openapi.twse.com.tw/v1/opendata/t187ap05_L) · [官方 CSV](https://mopsfin.twse.com.tw/opendata/t187ap05_L.csv)
 
 离线运行 node --test tests/revenue.test.mjs 可复算本次快照。如官方滚动接口仍提供上述报告期，可在 PowerShell 运行 ./scripts/collect-revenue.ps1 双格式重取。接口变更报告期时，脚本保留仓库内历史文件。披露表与行情文件分别加载，缺失月营收时相关条件显示待核验，其他指标仍可独立使用。

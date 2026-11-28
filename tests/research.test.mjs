@@ -14,6 +14,10 @@ test('单股问题绑定样本，按同一快照核验明确的条件',()=>{
   assert.equal(companyQuestion('统一超的市盈率是多少',stocks).stock.code,'2912');
   assert.ok(companyQuestion('台积电的市盈率低于去年同期吗',stocks).error);
   assert.equal(companyQuestion('想找低估值的股票',stocks),null);
+  const casual=companyQuestion('帮我看看台积电怎么样',stocks);
+  assert.equal(casual.stock.code,'2330');assert.equal(casual.generalInquiry,true);assert.equal(casual.error,undefined);
+  const cnRel=companyQuestion('帮我看看贵州茅台现在估值贵不贵',[{code:'600519',name:'贵州茅台',officialName:'贵州茅台'}],'CNY');
+  assert.equal(cnRel.stock.code,'600519');assert.equal(cnRel.generalInquiry,true);assert.equal(cnRel.hasRelative,true);assert.equal(cnRel.asksMissingValuation,true);
 });
 test('单项覆盖使用有效样本，最近秩分位数来自实际数据',()=>{
   const ctx=metricContext(stocks,base[0]);
@@ -82,12 +86,16 @@ test('监控任务持久化基线名单并按规则复核新进与移出',()=>{
   assert.equal(removeMonitor(storage,'hengscreen.monitor.v1.m1'),true);
   assert.equal(readMonitors(storage).length,0);
 });
-test('CSV 导出附带 BOM、安全转义与完整字段',()=>{
-  const cnRows=screen([{code:'600519',exchange:'SH',name:'=注入,测试',close:1500,dayReturn:-2.5,periodReturn:7.1,vol:22.345}],[rule('vol','lte',30)]);
+test('CSV 导出附带 BOM、安全转义、边界自适应小数位与完整字段',()=>{
+  const cnRows=screen([
+    {code:'600519',exchange:'SH',name:'=注入,测试',close:1500,dayReturn:-2.5,periodReturn:7.1,vol:22.345},
+    {code:'600559',exchange:'SH',name:'老白干酒',close:18.5,dayReturn:0.1,periodReturn:1.2,vol:30.002203}
+  ],[rule('vol','lte',30)]);
   const csv=buildCsv(cnRows,{market:'cn',asOf:'2026-08-14'});
   assert.ok(csv.startsWith('\uFEFF'));
   const lines=csv.slice(1).trim().split('\r\n');
-  assert.equal(lines.length,2);
+  assert.equal(lines.length,3);
   assert.match(lines[0],/^代码,交易所,股票名称,行情日期,筛选结论/);
   assert.match(lines[1],/600519,SH,"'=注入,测试",2026-08-14,符合,1500\.00,-2\.50,7\.10,22\.34,符合:波动率≤30%/);
+  assert.match(lines[2],/600559,SH,老白干酒,2026-08-14,未通过,18\.50,0\.10,1\.20,30\.002,未通过:波动率≤30%/);
 });
