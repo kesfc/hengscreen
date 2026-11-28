@@ -38,13 +38,18 @@ export function parseAShare(text,applied=[]){
     .replace(/(?:近|过去|最近)\s*20\s*(?:个交易日|天|日)(?:的)?(?:价格)?(?:涨幅|涨跌幅)/g,'20日涨跌幅')
     .replace(/收盘价([^，,且；;。]{0,15})元以内/g,'收盘价不超过$1元');
   const p=parseFollowUp(query,applied)??parseIntent(query);
-  if(p.status==='blocked')return p;
+  const adaptMessage=m=>m
+    .replace('可检查的估值或波动条件','可检查的价格、涨跌幅或波动条件')
+    .replace('可写营收同比、每股盈余、历史涨跌、估值、股息率或行业，并说明方向。','当前 A 股档案可写收盘价、当日涨跌幅、20 日涨跌幅或波动率，并说明方向。')
+    .replace('请描述市盈率、历史波动或营收同比的筛选条件。','请描述收盘价、当日涨跌幅、20 日涨跌幅或波动率的筛选条件。');
+  if(p.status==='blocked')return {...p,messages:p.messages.map(adaptMessage)};
   const missing=p.conditions.filter(c=>!aMetrics.includes(c.metric));
   const filtered=p.conditions.filter(c=>aMetrics.includes(c.metric));
-  const messages=[...p.messages];
+  const messages=p.messages.map(adaptMessage);
   if(missing.length||p.proposal)messages.push('这份 A 股行情归档缺少'+[...new Set([...missing.map(c=>metrics[c.metric].short),...(p.proposal?['财务披露']:[])])].join('、')+'字段。');
   const choices=(p.choices??[]).map(q=>({...q,options:q.options.filter(([,m])=>aMetrics.includes(m))})).filter(q=>q.options.length);
-  if((p.choices?.length??0)>choices.length)messages.push('这项要求需要财报或估值证据。可改查收盘价、历史涨跌或波动率。');
-  const canReviewFinancials=(missing.length>0||!!p.proposal)&&!/(?:[AB]\s*股|沪|深|京|台股|港股|美股|\d{6})/i.test(text)&&p.messages.length===0;
+  const droppedChoices=(p.choices?.length??0)>choices.length;
+  if(droppedChoices)messages.push('这项要求需要财报或估值证据。可改查收盘价、历史涨跌或波动率。');
+  const canReviewFinancials=(missing.length>0||!!p.proposal||droppedChoices)&&!/(?:[AB]\s*股|沪|深|京|台股|港股|美股|\d{6})/i.test(text)&&p.messages.length===0;
   return {...p,canReviewFinancials,conditions:filtered,proposal:null,choices,messages,status:missing.length||p.proposal||p.choices?.length?'clarify':p.status};
 }

@@ -12,7 +12,10 @@ test('实时要求、板块限制和跨市场核验均保留原意',()=>{
   assert.equal(parseAShare('沪深京A股20日涨跌幅大于0%').status,'ready');
   assert.equal(parseAShare('今天肯定赚钱的股票').status,'blocked');
   assert.equal(parseAShare('经营改善、估值合理、走势相对稳定').canReviewFinancials,true);
+  assert.equal(parseAShare('盈利能力强').canReviewFinancials,true);
   assert.equal(parseAShare('A股市盈率低于20倍').canReviewFinancials,false);
+  const blocked=parseAShare('贵州茅台现在能买吗');assert.equal(blocked.status,'blocked');assert.doesNotMatch(blocked.messages.join(''),/估值/);
+  const unknown=parseAShare('A股半导体龙头');assert.equal(unknown.status,'clarify');assert.doesNotMatch(unknown.messages.join(''),/营收同比|每股盈余|股息率|估值/);
 });
 test('A 股档案来源、交易窗口、名称及逐股价格复算',()=>{
   assert.equal(asOf,'2026-08-14');assert.equal(stocks.length,5384);
@@ -44,4 +47,19 @@ test('无财报时不制造估值或盈利，缺价格不补零，错期或残�
   const copy={...raw,rows:raw.rows.slice()};copy.rows[0]={...copy.rows[0],closes:copy.rows[0].closes.map(()=>null)};
   const empty=readAShare(copy).stocks[0];assert.equal(screen([empty],[{metric:'vol',op:'lt',value:30}])[0].state,'unknown');
   assert.throws(()=>readAShare({...raw,asOf:'2026-08-13'}));assert.throws(()=>readAShare({...raw,rows:raw.rows.slice(1)}));
+});
+test('区间外、外币和未消费的限定词不能执行成部分条件',()=>{
+  for(const [query,reason] of [
+    ['收盘价在10到20元以外','区间外'],['收盘价低于20美元','美元'],
+    ['收盘价低于20元的银行股','银行股'],['收盘价低于20元排除ST','排除ST'],
+    ['20日涨跌幅超过5%连续上涨','连续上涨'],['波动率低于30%剔除ST','剔除ST']
+  ]){
+    const result=parseAShare(query);
+    assert.equal(result.status,'clarify',query);
+    assert.equal(result.conditions.length,0,query);
+    assert.ok(result.messages.join('').includes(reason),query);
+  }
+  const range=parseAShare('收盘价介于10元和20元之间');
+  assert.equal(range.status,'ready');
+  assert.deepEqual(range.conditions.map(c=>[c.op,c.value]),[['gte',10],['lte',20]]);
 });

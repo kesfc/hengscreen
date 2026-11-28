@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {screen} from '../dist/engine.mjs';
-import {metricContext,nextBoundary,readStrategies,storeStrategy} from '../dist/research.mjs';
+import {metricContext,nextBoundary,readStrategies,storeStrategy,removeStrategy} from '../dist/research.mjs';
 import {companyQuestion} from '../dist/company.mjs';
 
 const {stocks}=JSON.parse(await readFile(new URL('../dist/data/snapshot.json',import.meta.url)));
@@ -37,9 +37,9 @@ test('严格边界、重复阈值与缺失项不能产生虚假新增',()=>{
   assert.equal(nextBoundary(screen(sample,strict),strict,0).value,9.99);
   const equals=[rule('pe','eq',12)];assert.equal(nextBoundary(screen(sample,equals),equals,0),null);
 });
-test('保存的是条件快照，读取时略过损坏条目，各次保存互不覆盖',()=>{
+test('保存的是条件快照，读取时略过损坏条目，各次保存互不覆盖且可删除',()=>{
   const values=new Map();
-  const storage={get length(){return values.size;},key:i=>Array.from(values.keys())[i],getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v)};
+  const storage={get length(){return values.size;},key:i=>Array.from(values.keys())[i],getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)};
   const rules=[{...base[0],evidence:'私有输入片段'}];
   storeStrategy(storage,'初始条件','2026-11-27',rules,'one');
   rules[0].value=30;
@@ -48,4 +48,7 @@ test('保存的是条件快照，读取时略过损坏条目，各次保存互�
   assert.equal(readStrategies(storage).length,2);
   assert.deepEqual(readStrategies(storage).find(x=>x.name==='初始条件').rules,[base[0]]);
   assert.ok(![...values.values()].some(v=>v.includes('私有输入片段')));
+  assert.equal(removeStrategy(storage,'other.key'),false);
+  assert.equal(removeStrategy(storage,'hengscreen.strategy.v1.one'),true);
+  assert.equal(readStrategies(storage).length,1);
 });

@@ -19,6 +19,23 @@ try{
   for(const text of ['今天波动率小于30%','沪深A股20日涨跌幅大于0%','只要主板低波动']){
     await input(text);assert.ok(await $('run').isDisabled(),text);
   }
+  for(const [query,reason] of [['收盘价在10到20元以外','区间外'],['收盘价低于20美元','美元'],['收盘价低于20元的银行股','银行股'],['收盘价低于20元排除ST','排除ST']]){
+    await input(query);
+    assert.ok(await $('run').isDisabled(),query);
+    assert.ok((await $('message').innerText()).includes(reason),query);
+  }
+  await input('收盘价10到20元');await $('run').click();await $('continueRule').click();
+  assert.match(await $('query').inputValue(),/上限调整到25元/);
+  await $('run').click();
+  assert.match(await $('summary').innerText(),/≥ 10元.*≤ 25元/);
+  await input('A股能赚钱的，波动率低于30%');
+  await page.getByRole('button',{name:/切换台股，核验公司本身盈利/}).click();
+  await $('workspace').waitFor();
+  assert.equal(await $('marketTW').getAttribute('aria-current'),'page');
+  assert.match(await $('cards').innerText(),/已确认口径/);
+  await $('run').click();
+  assert.match(await $('summary').innerText(),/基本每股盈余 > 0元.*波动率 < 30%/);
+  await $('marketCN').click();await $('workspace').waitFor();
   const original='经营改善、估值合理、走势相对稳定';
   await input(original);assert.ok(await $('run').isDisabled());
   await page.getByRole('button',{name:'切换台股，用原句核验财报与行情'}).click();

@@ -2,7 +2,7 @@ import {openFuyaoScanner} from './fuyao-view.mjs';
 import {aMetrics,archiveSource,readAShare,parseAShare} from './ashare.mjs';
 import { metrics, operators, screen, validate, difference } from './engine.mjs';
 import { parseIntent, parseFollowUp } from './nlp.mjs';
-import { metricContext, nextBoundary, readStrategies, storeStrategy } from './research.mjs';
+import { metricContext, nextBoundary, readStrategies, storeStrategy, removeStrategy } from './research.mjs';
 import { companyQuestion } from './company.mjs';
 import { verifyValuation } from './exchange.mjs';
 import { industries } from './industries.mjs';
@@ -13,6 +13,9 @@ const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, x => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]));
 const num = value => Number.isFinite(value) ? value.toLocaleString('zh-CN',{maximumFractionDigits:2,minimumFractionDigits:2}) : '缺数据';
 const percent=v=>Number.isFinite(v)?num(v)+'%':'缺数据';
+const signedPercent=v=>Number.isFinite(v)?(v>0?'+':'')+num(v)+'%':'缺数据';
+const changeClass=v=>Number.isFinite(v)?(v>0?' chg-pos':v<0?' chg-neg':''):'';
+const exchangeRank={SH:0,SZ:1,BJ:2};
 const htmlNumber = value => Number.isFinite(value) ? String(value) : '';
 const market=new URLSearchParams(location.search).get('market')==='tw'?'tw':'cn';
 const isCN=market==='cn';
@@ -27,11 +30,18 @@ if(isCN){
   document.querySelector('.plot-panel').hidden=true;
 }
 const handoffKey='hengscreen.tw.once';
+let confirmedProfitHandoff=null;
 if(!isCN){
   try{
     const original=sessionStorage.getItem(handoffKey);
     sessionStorage.removeItem(handoffKey);
-    if(original&&original.length<=300)$('query').value=original;
+    if(original?.startsWith('{')){
+      const transfer=JSON.parse(original);
+      if(transfer.choice==='eps'&&typeof transfer.query==='string'&&transfer.query.length<=300&&typeof transfer.original==='string'&&transfer.original.length<=300){
+        $('query').value=transfer.query;
+        confirmedProfitHandoff=transfer;
+      }
+    }else if(original&&original.length<=300)$('query').value=original;
   }catch{}
 }
 const stateText = {pass:'符合',fail:'未通过',unknown:'缺数据'};
@@ -39,8 +49,9 @@ let fuyaoAvailable=false;
 let data, draft = [], applied = [], pendingMessage = '', parsedText = '', blocking = false, needsAcknowledgment = false, hasRun = false;
 let results = [], delta = [], tab = 'all', exampleIndex = 0, compareCodes = [], previousLabel = '';
 let page=0, focusedCode='', choiceQueue=[], profitQuestion=false, parseTimer, composing=false;
-const pageSize=12;
-let offerFinancialMarket=false;
+const pageSize=10;
+let sortKey='', sortDir=0;
+let offerFinancialMarket=false, companyProfitQuery='';
 let growthProposal=null, otherIssues=false, revenueWarning='';
 function describe(c) { if(c.metric==='industry')return (c.op==='eq'?'保留':'排除')+industries[c.value]; return metrics[c.metric].short + ' ' + operators[c.op].symbol + ' ' + c.value + metrics[c.metric].unit; }
 function evidenceValue(c) {
@@ -73,7 +84,7 @@ $('dataInfo').onclick = () => {
 function drawPlot() {
   if(isCN)return;
   const stocks = data.stocks.filter(s=>Number.isFinite(s.pe)&&s.pe>0&&Number.isFinite(s.vol));
-  const w=460,h=152,l=34,r=12,t=12,b=24;
+  const w=900,h=210,l=42,r=18,t=14,b=28;
   // Valuations span nearly two orders of magnitude in this fixed pool.
   const marks=[1,2,5,10,25,50,100,250,500,1000,2500,5000];
   const lo=Math.min(...stocks.map(s=>s.pe),5), hi=Math.max(...stocks.map(s=>s.pe),100);
@@ -84,33 +95,43 @@ function drawPlot() {
   let svg='<svg viewBox="0 0 '+w+' '+h+'" role="img" aria-label="样本市盈率与年化波动率散点图"><title>市盈率与年化波动率，数据见下方表格</title>';
   for(let i=0;i<=4;i++){
     const py=y(maxY*i/4);
-    svg+='<path d="M'+l+' '+py+'H'+(w-r)+'" stroke="#dfe6de" stroke-dasharray="3 4"/><text fill="#596b60" font-size="11" x="'+(l-7)+'" y="'+(py+4)+'" text-anchor="end">'+(maxY*i/4)+'</text>';
+    svg+='<path d="M'+l+' '+py+'H'+(w-r)+'" stroke="#e4e9f2" stroke-dasharray="3 4"/><text fill="#5c6a7e" font-size="11" x="'+(l-8)+'" y="'+(py+4)+'" text-anchor="end">'+(maxY*i/4)+'</text>';
   }
   for(const tick of marks.filter(v=>v>=minX&&v<=maxX)) {
     const px=x(tick);
-    svg+='<path d="M'+px+' '+t+'V'+(h-b)+'" stroke="#dfe6de" stroke-dasharray="3 4"/><text fill="#596b60" font-size="11" x="'+px+'" y="'+(h-6)+'" text-anchor="middle">'+tick+'</text>';
+    svg+='<path d="M'+px+' '+t+'V'+(h-b)+'" stroke="#e4e9f2" stroke-dasharray="3 4"/><text fill="#5c6a7e" font-size="11" x="'+px+'" y="'+(h-7)+'" text-anchor="middle">'+tick+'</text>';
   }
+  const included=new Set(results.filter(v=>v.state==='pass').map(v=>v.stock.code));
+  const plottedMatches=stocks.filter(s=>included.has(s.code));
+  const omitted=included.size-plottedMatches.length;
+  const ordered=hasRun?[...stocks.filter(s=>!included.has(s.code)),...plottedMatches]:stocks;
+  for(const s of ordered){
+    const hit=!hasRun||included.has(s.code);
+    svg+='<circle cx="'+x(s.pe).toFixed(1)+'" cy="'+y(s.vol).toFixed(1)+'" r="'+(hit?'2.7':'2.1')+'" fill="'+(hit?'#1748bc':'#9aa8be')+'" fill-opacity="'+(hit?'0.82':'0.32')+'" stroke="'+(hit?'#fff':'none')+'" stroke-width="0.6"><title>'+esc(s.name+' '+s.code+' · '+num(s.pe)+'倍 / '+num(s.vol)+'%')+'</title></circle>';
+  }
+  let hasLines=false;
   for(const c of applied) {
     if(!['pe','vol'].includes(c.metric))continue;
     const p=c.metric==='pe'?x(c.value):y(c.value);
     if((c.metric==='pe'&&(c.value>maxX||c.value<minX))||(c.metric==='vol'&&c.value>maxY)) continue;
-    svg+='<path d="'+(c.metric==='pe'?'M'+p+' '+t+'V'+(h-b):'M'+l+' '+p+'H'+(w-r))+'" stroke="#528664" stroke-dasharray="5 3"/>';
+    hasLines=true;
+    svg+='<path d="'+(c.metric==='pe'?'M'+p.toFixed(1)+' '+t+'V'+(h-b):'M'+l+' '+p.toFixed(1)+'H'+(w-r))+'" stroke="#1748bc" stroke-width="1.2" stroke-dasharray="5 3"/>';
   }
-  const included=new Set(results.filter(v=>v.state==='pass').map(v=>v.stock.code));
-  for(const s of stocks){
-    const fill=!hasRun||included.has(s.code)?'#397257':'#c5d0c7';
-    svg+='<circle cx="'+x(s.pe)+'" cy="'+y(s.vol)+'" r="2.2" fill="'+fill+'" stroke="white"><title>'+esc(s.name+' '+s.code+' · '+num(s.pe)+'倍 / '+num(s.vol)+'%')+'</title></circle>';
-  }
-  $('plot').innerHTML=svg+'</svg>'; $('legend').textContent=hasRun?'入选样本':'有效双指标 '+stocks.length+' 只';
+  $('plot').innerHTML=svg+'</svg>';
+  const dotLegend=hasRun
+    ? '<span class="legend-item"><i class="dot dot-in"></i>图中入选 '+plottedMatches.length+' 只 / 共入选 '+included.size+' 只</span><span class="legend-item"><i class="dot dot-out"></i>其他</span>'
+    : '<span class="legend-item"><i class="dot dot-in"></i>有效双指标 '+stocks.length+' 只</span>';
+  const missingLegend=hasRun&&omitted?'<span>'+omitted+' 只缺少有效市盈率或波动率，未绘制</span>':'';
+  $('legend').innerHTML=dotLegend+missingLegend+(hasLines?'<span class="legend-item"><i class="dash-line"></i>阈值线</span>':'');
 }
 function syncRun() {
   const changed = $('query').value.trim() !== parsedText;
   const err = validate(draft);
   $('run').disabled = blocking || changed || !!err;
-  const msg = changed ? '正在理解新输入。已执行的结果保留在右侧。' : (blocking ? pendingMessage : err || pendingMessage);
+  const msg = changed ? '正在理解新输入。已执行的结果保留在右侧。' : (blocking ? [pendingMessage,draft.length && err].filter(Boolean).join(' ') : err || pendingMessage);
   $('message').textContent = msg;
   $('message').dataset.kind = (changed || blocking || err) ? 'warn' : '';
-  if(offerFinancialMarket&&!changed){
+  if(offerFinancialMarket&&!changed&&!profitQuestion){
     const move=document.createElement('button');move.className='outline';move.textContent='切换台股，用原句核验财报与行情';
     move.onclick=()=>{
       try{sessionStorage.setItem(handoffKey,parsedText);location.assign('?market=tw');}
@@ -124,23 +145,31 @@ function syncRun() {
     for(const [label,metric,op,value] of question.options){
       const b=document.createElement('button');b.className='outline';b.textContent=label;
       b.onclick=()=>{draft.push({metric,op,value,source:'confirmed',evidence:question.evidence});choiceQueue.shift();
-        blocking=choiceQueue.length>0||!!growthProposal||otherIssues||!!validate(draft);needsAcknowledgment=otherIssues;
+        blocking=choiceQueue.length>0||!!growthProposal||otherIssues;needsAcknowledgment=otherIssues;
         pendingMessage='已采用所选口径，请核对阈值。';renderCards();};box.append(b);
     }
     $('message').append(box);
   }
   if(profitQuestion&&!changed){
     const box=document.createElement('div');box.className='clarification';
-    box.textContent='你说的“赚钱”，指公司本身盈利，还是你关心股票的投资回报？';
-    for(const [label,metric] of [['公司本身盈利 · 基本每股盈余 > 0 元','eps'],['看过去 20 日价格有没有上涨','periodReturn'],['我想知道未来能不能赚钱',null]]){
+    box.textContent=isCN?'你说的“赚钱”，指公司本身盈利，还是你关心股票的投资回报？当前 A 股价格档案不含财报盈利字段。':'你说的“赚钱”，指公司本身盈利，还是你关心股票的投资回报？';
+    const options=isCN
+      ?[['看过去 20 日价格有没有上涨（A 股可核验）','periodReturn'],['切换台股，核验公司本身盈利（基本每股盈余 > 0 元）','handoff-tw'],['我想知道未来能不能赚钱',null]]
+      :[['公司本身盈利 · 基本每股盈余 > 0 元','eps'],['看过去 20 日价格有没有上涨','periodReturn'],['我想知道未来能不能赚钱',null]];
+    for(const [label,metric] of options){
       const button=document.createElement('button'); button.className='outline';button.textContent=label;
       button.onclick=()=>{
-        if(isCN&&metric==='eps'){pendingMessage='此 A 股行情归档没有财报或每股收益字段，无法核验公司盈利。';profitQuestion=false;choiceQueue=[];growthProposal=null;needsAcknowledgment=false;blocking=true;renderCards();return;}
+        if(metric==='handoff-tw'){
+          if(!companyProfitQuery||companyProfitQuery.length>300){pendingMessage='请缩短原句后再切换市场，以便完整保留其他条件。';renderCards();return;}
+          try{sessionStorage.setItem(handoffKey,JSON.stringify({query:companyProfitQuery,original:parsedText,choice:"eps"}));location.assign('?market=tw');}
+          catch{button.disabled=true;$('message').append(' 浏览器未开放会话存储。可手动切换台股，再输入原句。');}
+          return;
+        }
         profitQuestion=false;
         if(!metric){ choiceQueue=[];growthProposal=null;blocking=true;needsAcknowledgment=false;pendingMessage='未来回报无法由这份快照判断。可以输入“20日涨跌幅大于0%”查看历史表现，或改写研究条件。'; }
         else {
           draft.push({metric,op:'gt',value:0,source:'confirmed',evidence:label});
-          blocking=choiceQueue.length>0||!!growthProposal||otherIssues||!!validate(draft);needsAcknowledgment=otherIssues;
+          blocking=choiceQueue.length>0||!!growthProposal||otherIssues;needsAcknowledgment=otherIssues;
           pendingMessage=metrics[metric].definition;
         }
         renderCards();
@@ -156,7 +185,7 @@ function syncRun() {
     accept.textContent='采用营收同比 > 0%';
     accept.onclick=()=>{
       draft.push({...growthProposal,source:'confirmed'});growthProposal=null;
-      blocking=otherIssues||!!validate(draft);needsAcknowledgment=blocking;
+      blocking=otherIssues;needsAcknowledgment=otherIssues;
       if(!otherIssues)pendingMessage='已采用单月营收同比衡量经营变化，阈值可修改。';
       renderCards();
     };
@@ -202,7 +231,7 @@ function referenceControls(c,i) {
   return '<div class="reference"><div data-coverage="'+i+'"></div><details><summary>用样本分位数选阈值</summary><p>'+(c.source==='suggested'?'当前数值是演示起点。':'')+'按有效样本从低到高排列，取相应位置的观察值，四舍五入到两位。点选替换阈值。</p><div class="rank-list">'+options+'</div></details></div>';
 }
 function renderCards() {
-  $('cards').innerHTML = draft.map((c,i)=>'<div class="card"><div class="card-top"><label class="card-label"><select aria-label="条件 '+(i+1)+' 指标" data-i="'+i+'" data-field="metric">'+Object.entries(metrics).filter(([key])=>allowed.includes(key)).map(([k,m])=>'<option value="'+k+'" '+(k===c.metric?'selected':'')+'>'+m.label+'</option>').join('')+'</select><span class="badge">'+({explicit:'原文数值',suggested:'待确认建议',confirmed:'已确认口径',manual:'手动条件'}[c.source]||'待确认')+'</span></label><button class="remove" data-remove="'+i+'" aria-label="移除条件 '+(i+1)+'">×</button></div><div class="control"><select aria-label="条件 '+(i+1)+' 比较方式" data-field="op" data-i="'+i+'">'+Object.entries(operators).filter(([key])=>c.metric==='industry'?['eq','neq'].includes(key):key!=='neq').map(([k,v])=>'<option value="'+k+'" '+(c.op===k?'selected':'')+'>'+v.name+' ('+esc(v.symbol)+')</option>').join('')+'</select>'+(c.metric==='industry'?'<select aria-label="行业" data-i="'+i+'" data-field="value">'+Object.entries(industries).map(([id,name])=>'<option value="'+id+'" '+(Number(id)===c.value?'selected':'')+'>'+name+'</option>').join('')+'</select>':'<input aria-label="条件 '+(i+1)+' 阈值" data-field="value" data-i="'+i+'" type="number" '+(['vol','pe'].includes(c.metric)?'min="0"':'')+' step="any" value="'+htmlNumber(c.value)+'">')+'<span>'+metrics[c.metric].unit+'</span></div><small>'+esc(c.evidence?'来自「'+c.evidence+'」':metrics[c.metric].definition)+'</small></div>').join('');
+  $('cards').innerHTML = draft.map((c,i)=>'<div class="card"><div class="card-top"><label class="card-label"><select aria-label="条件 '+(i+1)+' 指标" data-i="'+i+'" data-field="metric">'+Object.entries(metrics).filter(([key])=>allowed.includes(key)).map(([k,m])=>'<option value="'+k+'" '+(k===c.metric?'selected':'')+'>'+m.label+'</option>').join('')+'</select><span class="badge">'+({explicit:'原文数值',suggested:'待确认建议',confirmed:'已确认口径',manual:'手动条件'}[c.source]||'待确认')+'</span></label><button class="remove" data-remove="'+i+'" aria-label="移除条件 '+(i+1)+'">×</button></div><div class="control"><select aria-label="条件 '+(i+1)+' 比较方式" data-field="op" data-i="'+i+'">'+Object.entries(operators).filter(([key])=>c.metric==='industry'?['eq','neq'].includes(key):key!=='neq').map(([k,v])=>'<option value="'+k+'" '+(c.op===k?'selected':'')+'>'+v.name+' ('+esc(v.symbol)+')</option>').join('')+'</select>'+(c.metric==='industry'?'<select aria-label="行业" data-i="'+i+'" data-field="value">'+Object.entries(industries).map(([id,name])=>'<option value="'+id+'" '+(Number(id)===c.value?'selected':'')+'>'+name+'</option>').join('')+'</select>':'<input aria-label="条件 '+(i+1)+' 阈值" data-field="value" data-i="'+i+'" type="number" '+(['vol','pe','close','pb','divYield'].includes(c.metric)?'min="0"':'')+' step="any" value="'+htmlNumber(c.value)+'">')+'<span>'+metrics[c.metric].unit+'</span></div><small>'+esc(c.evidence?'来自「'+c.evidence+'」':metrics[c.metric].definition)+'</small></div>').join('');
   document.querySelectorAll('#cards .card').forEach((el,i)=>el.insertAdjacentHTML('beforeend',referenceControls(draft[i],i)));
   syncRun();
 }
@@ -211,6 +240,7 @@ function parse() {
   parsedText=$('query').value.trim();
   const p=isCN?parseAShare(parsedText,hasRun?applied:[]):parseFollowUp(parsedText,hasRun?applied:[]) ?? parseIntent(parsedText);
   offerFinancialMarket=!!p.canReviewFinancials;
+  companyProfitQuery=p.companyProfitQuery??'';
   if(!isCN&&p.conditions.some(c=>!allowed.includes(c.metric))){p.conditions=p.conditions.filter(c=>allowed.includes(c.metric));p.status='clarify';p.messages.push('台股归档缺少对应行情字段。');}
   choiceQueue=[...(p.choices??[])];profitQuestion=!!p.profitQuestion; growthProposal=p.proposal??null;otherIssues=p.messages.length>0;
   const single=p.status==='blocked'?null:companyQuestion(parsedText,data.stocks);
@@ -223,16 +253,25 @@ function parse() {
     else if(!single.error){pendingMessage='这个市场没有题述字段，不能据此核验个股。';renderCards();}
     return;
   }
-  draft=p.conditions.map(c=>({...c}));
+  if(confirmedProfitHandoff?.query!==parsedText)confirmedProfitHandoff=null;
+  draft=p.conditions.map(c=>confirmedProfitHandoff&&c.metric==='eps'&&c.evidence==='基本每股盈余大于0元'
+    ? {...c,source:'confirmed',evidence:'原句「'+confirmedProfitHandoff.original+'」，已选择台股公司盈利口径'}
+    : {...c});
   blocking=p.status==='blocked'||(p.status==='clarify' && !draft.length);
   needsAcknowledgment=p.status==='clarify' && draft.length>0;
   pendingMessage=(p.messages||[]).join(' ') || (choiceQueue.length?'请确认研究口径。':profitQuestion?'请确认“赚钱”的含义。':growthProposal?'需要先确认经营指标。':'中文意图模型已生成草案。建议阈值可修改，请核对后执行。');
+  if(confirmedProfitHandoff&&p.status==='ready')pendingMessage='已切换台股，并沿用你确认的公司盈利口径。请核对条件后执行。';
   if(p.status==='clarify' && draft.length) {
     // Require explicit acknowledgement before running a partial interpretation.
     blocking=true;
   }
-  if(validate(draft)&&draft.length&&!profitQuestion&&!growthProposal&&p.messages.every(m=>/冲突|同时要求|没有交集|相互矛盾/.test(m))){
-    blocking=false;needsAcknowledgment=false;
+  if(validate(draft)&&draft.length){
+    const unresolved=p.messages.filter(m=>!/冲突|同时要求|没有交集|相互矛盾/.test(m));
+    otherIssues=unresolved.length>0;
+    if(p.status!=='blocked'){
+      blocking=profitQuestion||!!growthProposal||choiceQueue.length>0||otherIssues;
+      needsAcknowledgment=otherIssues;
+    }
   }
   renderCards();
 }
@@ -255,11 +294,11 @@ $('query').oninput=scheduleParse;
 $('query').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!composing){e.preventDefault();parse();}};
 $('addRule').onclick=()=>{
   if(draft.length>=8){pendingMessage='最多同时检查 8 个条件。';syncRun();return;}
-  draft.push({metric:isCN?'vol':'pe',op:'lte',value:isCN?30:25,source:'manual'});modified();renderCards();
+  draft.push({metric:isCN?'vol':'pe',op:'lte',value:isCN?30:25,source:'manual'});if(!blocking)pendingMessage='条件已修改，执行筛选后更新结果。';renderCards();
 };
 function replaceThreshold(i,value,why) {
   draft[i]={...draft[i],value,source:'manual',evidence:why};
-  modified();renderCards();
+  if(!blocking)pendingMessage='条件已修改，执行筛选后更新结果。';renderCards();
 }
 $('cards').onclick=e=>{
   const rank=e.target.closest('[data-rank]');
@@ -294,6 +333,21 @@ function renderResults() {
   $('tabs').innerHTML=Object.entries(labels).map(([k,v])=>'<button data-tab="'+k+'" aria-pressed="'+(k===tab)+'">'+v+' '+(k==='all'?results.length:results.filter(r=>r.state===k).length)+'</button>').join('');
   const term=$('stockSearch').value.trim().toLowerCase();
   const list=results.filter(r=>(tab==='all'||r.state===tab)&&[r.stock.code,r.stock.name,r.stock.officialName].some(x=>x?.toLowerCase().includes(term)));
+  if(sortKey&&sortDir){
+    const field=sortKey==='colA'?(isCN?'dayReturn':'pe'):sortKey==='colB'?(isCN?'periodReturn':'growth'):sortKey;
+    list.sort((a,b)=>{
+      const av=a.stock[field], bv=b.stock[field];
+      const af=Number.isFinite(av), bf=Number.isFinite(bv);
+      if(af!==bf)return af?-1:1;
+      if(!af)return 0;
+      return sortDir*(bv-av);
+    });
+  }else if(isCN){
+    list.sort((a,b)=>(exchangeRank[a.stock.exchange]-exchangeRank[b.stock.exchange])||a.stock.code.localeCompare(b.stock.code));
+  }
+  for(const btn of document.querySelectorAll('.sort-btn')){
+    btn.dataset.dir=btn.dataset.sort===sortKey?(sortDir===1?'desc':sortDir===-1?'asc':''):'';
+  }
   page=Math.min(page,Math.max(0,Math.ceil(list.length/pageSize)-1));
   const visible=list.slice(page*pageSize,(page+1)*pageSize);
   if(!visible.some(r=>r.stock.code===focusedCode))focusedCode=visible[0]?.stock.code??'';
@@ -301,21 +355,44 @@ function renderResults() {
   $('rows').innerHTML=visible.length?visible.map(({stock:s,state,checks})=>{
     const issue=checks.find(c=>c.state==='fail')||checks.find(c=>c.state==='unknown');
     const desc=!hasRun?'查看原始数据':issue?metrics[issue.metric].short+' · '+stateText[issue.state]:checks.length+' 项全部符合';
-    return '<tr data-focus="'+esc(s.code)+'" class="'+(focusedCode===s.code?'focused':'')+'"><td><input type="checkbox" aria-label="对比'+esc(s.name)+'" data-compare="'+esc(s.code)+'" '+(compareCodes.includes(s.code)?'checked':compareCodes.length===2?'disabled':'')+'></td><td><button class="stock-name" data-stock="'+esc(s.code)+'">'+esc(s.name)+'</button><span class="code">'+esc(s.code)+'</span></td><td class="num">'+num(s.close)+'</td><td class="num">'+(isCN?percent(s.dayReturn):num(s.pe))+'</td><td class="num">'+num(s.vol)+(s.vol==null?'':'%')+'</td><td class="num">'+(isCN?percent(s.periodReturn):percent(s.growth))+'</td><td>'+spark(s,84,25)+'</td><td><button class="detail" data-detail="'+esc(s.code)+'">'+esc(desc)+' ›</button></td></tr>';
+    const colAVal=isCN?signedPercent(s.dayReturn):num(s.pe);
+    const colACls=isCN?changeClass(s.dayReturn):'';
+    const colBVal=isCN?signedPercent(s.periodReturn):signedPercent(s.growth);
+    const colBCls=isCN?changeClass(s.periodReturn):changeClass(s.growth);
+    return '<tr data-focus="'+esc(s.code)+'" class="'+(focusedCode===s.code?'focused':'')+'"><td><input type="checkbox" aria-label="对比'+esc(s.name)+'" data-compare="'+esc(s.code)+'" '+(compareCodes.includes(s.code)?'checked':compareCodes.length===2?'disabled':'')+'></td><td><button class="stock-name" data-stock="'+esc(s.code)+'">'+esc(s.name)+'</button><span class="code">'+esc(s.code)+'</span></td><td class="num">'+num(s.close)+'</td><td class="num'+colACls+'">'+colAVal+'</td><td class="num">'+num(s.vol)+(s.vol==null?'':'%')+'</td><td class="num'+colBCls+'">'+colBVal+'</td><td>'+spark(s,84,25)+'</td><td><button class="detail" data-detail="'+esc(s.code)+'">'+esc(desc)+' ›</button></td></tr>';
   }).join(''):'<tr><td colspan="8" class="empty">'+(term?'当前分类没有匹配的名称或代码。':tab==='pass'?'没有股票同时满足这些条件。可查看「排除」的依据，或放宽阈值后再执行。':tab==='unknown'?'本次没有因证据不足而待核验的股票。':'此类别没有样本。')+'</td></tr>';
   $('rowCount').textContent=(list.length?(page*pageSize+1)+'–'+Math.min(list.length,(page+1)*pageSize):'0')+' / '+list.length+' 只';
   renderInspector(visible.find(r=>r.stock.code===focusedCode));
   $('compare').textContent='并排比较（'+compareCodes.length+'/2）';$('compare').disabled=compareCodes.length!==2;
 }
 $('tabs').onclick=e=>{const b=e.target.closest('[data-tab]');if(b){tab=b.dataset.tab;page=0;renderResults();}};
+document.querySelector('thead').onclick=e=>{
+  const b=e.target.closest('.sort-btn');if(!b)return;
+  const k=b.dataset.sort;
+  if(sortKey!==k){sortKey=k;sortDir=1;}
+  else if(sortDir===1){sortDir=-1;}
+  else{sortKey='';sortDir=0;}
+  page=0;renderResults();
+};
 $('stockSearch').oninput=()=>{page=0;renderResults();};
 $('prevPage').onclick=()=>{if(page>0)page--;renderResults();};
 $('nextPage').onclick=()=>{page++;renderResults();};
 $('continueRule').onclick=()=>{
-  const first=applied.find(c=>c.metric==='vol')??applied[0];
-  const target=Number((first.value+(first.metric==='vol'?20:5)).toFixed(2));
-  $('query').value=metrics[first.metric].short+'调整到'+target+metrics[first.metric].unit+'，其他条件不变';
-  syncRun();$('query').scrollIntoView({block:'center'});$('query').focus();$('query').select();
+  const numeric=applied.filter(c=>c.metric!=='industry');
+  const priority=c=>(c.metric==='vol'?0:2)+(['lt','lte'].includes(c.op)?0:1);
+  const candidates=numeric.sort((a,b)=>priority(a)-priority(b)).map(c=>{
+    const bound=['lt','lte'].includes(c.op)?'上限':['gt','gte'].includes(c.op)?'下限':'';
+    const target=Number((c.value+(c.metric==='vol'?20:5)).toFixed(2));
+    return metrics[c.metric].short+bound+'调整到'+target+metrics[c.metric].unit+'，其他条件不变';
+  });
+  if(!numeric.length)candidates.push('加上市盈率低于25倍');
+  const example=candidates.find(q=>parseFollowUp(q,applied)?.status==='ready');
+  if(!example){
+    pendingMessage='有多条边界无法用一句话唯一指定，请在条件卡中选择要修改的阈值。';
+    syncRun();$('cards').querySelector('input,select')?.focus();return;
+  }
+  $('query').value=example;
+  parse();$('query').scrollIntoView({block:'center'});$('query').focus();$('query').select();
 };
 $('rows').onchange=e=>{const code=e.target.dataset.compare;if(!code)return;compareCodes=e.target.checked?[...compareCodes,code].slice(0,2):compareCodes.filter(c=>c!==code);renderResults();};
 function seriesTable(s){
@@ -344,7 +421,7 @@ function renderInspector(row) {
     '<div class="inspect-grid"><div><h3>收盘走势</h3><strong class="quote">'+num(s.close)+' <small>'+currency+'</small></strong>'+spark(s,430,85)+'<div class="axis"><span>'+esc(data.timeframe.start)+'</span><span>'+esc(data.asOf)+'</span></div></div>'+
     '<div><h3>'+(hasRun?'逐项筛选依据':(isCN?'历史行情':'财报与行情'))+'</h3>'+
     (hasRun?row.checks.map(c=>'<p><b>'+stateText[c.state]+'</b> '+esc(checkLine(c))+'</p>').join(''):
-    (isCN?'<p>当日涨跌幅　'+percent(s.dayReturn)+'</p>':'<p>基本每股盈余　'+num(s.eps)+' 元</p>')+'<p>20 日涨跌幅　'+num(s.periodReturn)+'%</p>')+'</div></div>';
+    (isCN?'<p>当日涨跌幅　'+signedPercent(s.dayReturn)+'</p>':'<p>基本每股盈余　'+num(s.eps)+' 元</p>')+'<p>20 日涨跌幅　'+signedPercent(s.periodReturn)+'</p>')+'</div></div>';
   $('inspectSource').onclick=()=>showEvidence(row);
 }
 $('rows').onclick=e=>{
@@ -379,7 +456,7 @@ function showAShareEvidence(r){
 function showEvidence(r){
   const s=r.stock;
   if(isCN){showAShareEvidence(r);return;}
-  openModal(s.name+' · '+s.code,'<p>'+esc(s.sector)+' · '+esc(data.asOf)+' 收盘 · '+esc(data.market)+'</p><dl><dt>市盈率</dt><dd>'+num(s.pe)+(s.pe==null?'':' 倍')+'</dd><dt>年化波动率</dt><dd>'+num(s.vol)+(s.vol==null?'':'%')+'</dd><dt>收盘价</dt><dd>'+num(s.close)+' TWD</dd></dl><h3>已披露盈利与历史涨跌</h3><p>2026 年第三季财报汇总表的基本每股盈余：'+num(s.eps)+' 元／股。交易所原始字段「基本每股盈餘(元)」为 '+esc(s.rawEps??'缺失')+'，出表日为 2026-11-28。'+sourceLink(data.urls.eps,'滚动报表')+' · <a href="./data/listed.json" target="_blank" rel="noopener">本次归档</a></p><p>20 日价格涨跌幅 '+num(s.periodReturn)+'%，起点 '+num(s.closes[0].close)+'、终点 '+num(s.close)+' 新台币。不含现金分红及费用。</p>'+revenueEvidence(s)+'<h3>逐项核验</h3>'+(r.checks.length?r.checks.map(c=>'<div class="evidence '+c.state+'"><b>'+stateText[c.state]+'</b> · '+esc(checkLine(c))+'</div>').join(''):'<p>尚未执行筛选。</p>')+'<h3>数据证据</h3><p>交易所原始本益比字段：'+esc(s.rawPe??'缺失')+'，估值参考财报年度／季为 '+esc(s.fiscalQuarter??'缺失')+'（交易所民国年）。'+(s.pe===null?'本日没有有效正本益比，无法据此判断估值。':'')+' 市净率原值 '+esc(s.rawPb??'缺失')+' 倍；历史股息率原值 '+esc(s.rawYield??'缺失')+'%，股利年度 '+esc(s.dividendYear??'缺失')+'。行业代码 '+esc(s.industry)+'（'+esc(industries[s.industry])+'）。波动率以未舍入数值比较（'+(s.vol==null?'缺失':esc(String(s.vol))+'%')+'）。</p>'+seriesTable(s)+'<p>'+[sourceLink(s.valuationUrl,'本益比原始记录'),...(s.sourceUrls||[s.sourceUrl]).map((url,i)=>sourceLink(url,'收盘记录 '+(i+1)))].join(' · ')+'</p><button class="outline" id="verifySource">向交易所核验当日估值字段</button><p id="verification" role="status"></p>');
+  openModal(s.name+' · '+s.code,'<p>'+esc(s.sector)+' · '+esc(data.asOf)+' 收盘 · '+esc(data.market)+'</p><dl><dt>市盈率</dt><dd>'+num(s.pe)+(s.pe==null?'':' 倍')+'</dd><dt>年化波动率</dt><dd>'+num(s.vol)+(s.vol==null?'':'%')+'</dd><dt>收盘价</dt><dd>'+num(s.close)+' TWD</dd></dl><h3>已披露盈利与历史涨跌</h3><p>2026 年第三季财报汇总表的基本每股盈余：'+num(s.eps)+' 元／股。交易所原始字段「基本每股盈餘(元)」为 '+esc(s.rawEps??'缺失')+'，出表日为 2026-11-28。'+sourceLink(data.urls.eps,'滚动报表')+' · <a href="./data/listed.json" target="_blank" rel="noopener">本次归档</a></p><p>20 日价格涨跌幅 '+signedPercent(s.periodReturn)+'，起点 '+num(s.closes[0].close)+'、终点 '+num(s.close)+' 新台币。不含现金分红及费用。</p>'+revenueEvidence(s)+'<h3>逐项核验</h3>'+(r.checks.length?r.checks.map(c=>'<div class="evidence '+c.state+'"><b>'+stateText[c.state]+'</b> · '+esc(checkLine(c))+'</div>').join(''):'<p>尚未执行筛选。</p>')+'<h3>数据证据</h3><p>交易所原始本益比字段：'+esc(s.rawPe??'缺失')+'，估值参考财报年度／季为 '+esc(s.fiscalQuarter??'缺失')+'（交易所民国年）。'+(s.pe===null?'本日没有有效正本益比，无法据此判断估值。':'')+' 市净率原值 '+esc(s.rawPb??'缺失')+' 倍；历史股息率原值 '+esc(s.rawYield??'缺失')+'%，股利年度 '+esc(s.dividendYear??'缺失')+'。行业代码 '+esc(s.industry)+'（'+esc(industries[s.industry])+'）。波动率以未舍入数值比较（'+(s.vol==null?'缺失':esc(String(s.vol))+'%')+'）。</p>'+seriesTable(s)+'<p>'+[sourceLink(s.valuationUrl,'本益比原始记录'),...(s.sourceUrls||[s.sourceUrl]).map((url,i)=>sourceLink(url,'收盘记录 '+(i+1)))].join(' · ')+'</p><button class="outline" id="verifySource">向交易所核验当日估值字段</button><p id="verification" role="status"></p>');
   const button=$('verifySource'),status=$('verification');
   button.onclick=async()=>{
     button.disabled=true;status.textContent='正在读取 '+data.asOf+' 的交易所全市场原表…';
@@ -394,7 +471,7 @@ function shelf(message=''){
   let entries;
   try{entries=readStrategies(localStorage).filter(s=>(s.market??'tw')===market);}
   catch{openModal('我的策略','<p>浏览器未开放本地存储。你仍然可以在本页筛选和比较股票。</p>');return;}
-  const cards=entries.map((s,i)=>'<article class="saved"><button class="stock-name" data-stock="'+esc(s.code)+'">'+esc(s.name)+'</button><p>'+esc(s.rules.map(describe).join('，'))+'</p><small>保存时的快照 '+esc(s.snapshot)+'</small><div><button class="outline" data-restore="'+i+'">载入草案</button></div></article>').join('');
+  const cards=entries.map((s,i)=>'<article class="saved"><strong>'+esc(s.name)+'</strong><p>'+esc(s.rules.map(describe).join('，'))+'</p><small>保存时的快照 '+esc(s.snapshot)+'</small><div class="saved-actions"><button class="outline" data-restore="'+i+'">载入草案</button><button class="link danger" data-delete-strategy="'+i+'">删除</button></div></article>').join('');
   openModal('我的策略','<p>'+esc(message||'策略保存在当前浏览器，仅记录名称、筛选条件与快照日期。')+'</p>'+(cards||'<p>还没有保存的策略。执行一次筛选后，在结果旁点击「保存策略」。</p>'));
   for(const b of $('modalBody').querySelectorAll('[data-restore]')){
     b.onclick=()=>{
@@ -406,11 +483,18 @@ function shelf(message=''){
       $('modal').close();renderCards();$('cards').scrollIntoView({block:'center'});
     };
   }
+  for(const b of $('modalBody').querySelectorAll('[data-delete-strategy]')){
+    b.onclick=()=>{
+      const s=entries[Number(b.dataset.deleteStrategy)];
+      try{removeStrategy(localStorage,s.key);shelf('已删除策略「'+s.name+'」。');}
+      catch{shelf('本地存储不可用，未能删除策略。');}
+    };
+  }
 }
 $('library').onclick=()=>{if(data)shelf();else openModal('我的策略','<p>请先加载股票快照。</p>');};
 $('save').onclick=()=>{
   if(!hasRun)return;
-  openModal('保存已执行策略','<p>'+esc(applied.map(describe).join('，'))+'</p><form id="saveForm"><label for="strategyName">策略名称</label><input required maxlength="60" id="strategyName" placeholder="例如：低估值与低波动"><p class="note">将本次已执行的条件保存在此浏览器。</p><button class="primary">保存到我的策略</button><p id="saveError" role="alert"></p></form>');
+  openModal('保存已执行策略','<p>'+esc(applied.map(describe).join('，'))+'</p><form id="saveForm"><label for="strategyName">策略名称</label><input required maxlength="60" id="strategyName" placeholder="'+(isCN?'例如：低波动正收益':'例如：低估值与低波动')+'"><p class="note">将本次已执行的条件保存在此浏览器。</p><button class="primary">保存到我的策略</button><p id="saveError" role="alert"></p></form>');
   $('strategyName').focus();
   $('saveForm').onsubmit=e=>{
     e.preventDefault();
@@ -421,7 +505,7 @@ $('save').onclick=()=>{
 $('compare').onclick=()=>{
   const selected=compareCodes.map(code=>results.find(r=>r.stock.code===code));
   const row=(name,fn)=>'<tr><th>'+esc(name)+'</th>'+selected.map(r=>'<td>'+esc(fn(r))+'</td>').join('')+'</tr>';
-  openModal('股票并排比较','<p>行情 '+esc(data.asOf)+(isCN?' · A 股':' · 财报表 '+esc(data.researchAsOf))+'</p><table><thead><tr><th>指标</th>'+selected.map(r=>'<th>'+esc(r.stock.name)+' '+esc(r.stock.code)+'</th>').join('')+'</tr></thead><tbody>'+(isCN?row('当日涨跌幅',r=>percent(r.stock.dayReturn))+row('20 日涨跌幅',r=>percent(r.stock.periodReturn))+row('年化波动率',r=>percent(r.stock.vol))+row('收盘价（CNY）',r=>num(r.stock.close)):row('市盈率（倍）',r=>num(r.stock.pe))+row('年化波动率（%）',r=>num(r.stock.vol))+row('交易所行业',r=>industries[r.stock.industry])+row('市净率（倍）',r=>num(r.stock.pb))+row('股息率（%）',r=>num(r.stock.divYield))+row('三季报基本每股盈余（元）',r=>num(r.stock.eps))+row('20 日涨跌幅（%）',r=>num(r.stock.periodReturn))+row('10 月营收同比（%）',r=>num(r.stock.growth))+row('收盘价（TWD）',r=>num(r.stock.close)))+applied.map((c,i)=>row(describe(c),r=>stateText[r.checks[i].state])).join('')+'</tbody></table><p class="note">两只股票共用同一组筛选规则。数值差异仅用于比较。</p><button class="outline" id="clearCompare">清空对比选择</button>');
+  openModal('股票并排比较','<p>行情 '+esc(data.asOf)+(isCN?' · A 股':' · 财报表 '+esc(data.researchAsOf))+'</p><table><thead><tr><th>指标</th>'+selected.map(r=>'<th>'+esc(r.stock.name)+' '+esc(r.stock.code)+'</th>').join('')+'</tr></thead><tbody>'+(isCN?row('当日涨跌幅',r=>signedPercent(r.stock.dayReturn))+row('20 日涨跌幅',r=>signedPercent(r.stock.periodReturn))+row('年化波动率',r=>percent(r.stock.vol))+row('收盘价（CNY）',r=>num(r.stock.close)):row('市盈率（倍）',r=>num(r.stock.pe))+row('年化波动率（%）',r=>num(r.stock.vol))+row('交易所行业',r=>industries[r.stock.industry])+row('市净率（倍）',r=>num(r.stock.pb))+row('股息率（%）',r=>num(r.stock.divYield))+row('三季报基本每股盈余（元）',r=>num(r.stock.eps))+row('20 日涨跌幅',r=>signedPercent(r.stock.periodReturn))+row('10 月营收同比',r=>signedPercent(r.stock.growth))+row('收盘价（TWD）',r=>num(r.stock.close)))+applied.map((c,i)=>row(describe(c),r=>stateText[r.checks[i].state])).join('')+'</tbody></table><p class="note">两只股票共用同一组筛选规则。数值差异仅用于比较。</p><button class="outline" id="clearCompare">清空对比选择</button>');
   $('clearCompare').onclick=()=>{compareCodes=[];renderResults();$('modal').close();};
 };
 if(isCN&&['127.0.0.1','localhost'].includes(location.hostname)){
@@ -442,7 +526,7 @@ async function load(){
       revenueWarning='月营收数据不可用（'+error.message+'）。涉及营收的条件按缺数据处理。';
     }
     $('financialStatus').textContent=revenueWarning;$('financialStatus').hidden=!revenueWarning;
-    hasRun=false;applied=[];delta=[];compareCodes=[];previousLabel='';tab='all';page=0;results=screen(data.stocks,[]);$('poolTag').textContent=isCN?'A 股价格档案 · '+data.stocks.length.toLocaleString('zh-CN')+' 个证券代码':'台湾证交所名录 · '+data.stocks.length+' 项（含 10 档 TDR）';
+    hasRun=false;applied=[];delta=[];compareCodes=[];previousLabel='';tab='all';page=0;sortKey='';sortDir=0;results=screen(data.stocks,[]);$('poolTag').textContent=isCN?'A 股价格档案 · '+data.stocks.length.toLocaleString('zh-CN')+' 个证券代码':'台湾证交所名录 · '+data.stocks.length+' 项（含 10 档 TDR）';
     if(isCN)$('scopeDates').textContent='历史窗口 '+data.timeframe.start+' 至 '+data.asOf+'。市场范围取自此版研究数据集。';
     $('asof').textContent=(isCN?'A 股历史收盘 · ':'TWSE | 收盘 ')+data.asOf;$('workspace').hidden=false;$('error').hidden=true;
     parse();renderResults();drawPlot();

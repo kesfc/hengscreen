@@ -24,6 +24,15 @@ try{
   await el('run').click();assert.match(await el('summary').innerText(),/20倍/);
   await el('save').click();await el('strategyName').fill('浏览器回归');await el('saveForm').getByRole('button').click();
   await p.reload();await el('workspace').waitFor();await el('library').click();await p.locator('[data-restore]').first().click();assert.equal(await p.locator('input[data-field="value"]').inputValue(),'20');
+  await query('高股息，股息率低于2%');
+  await p.getByRole('button',{name:'历史股息率 > 3%'}).click();
+  assert.ok(await el('run').isDisabled());assert.match(await el('message').innerText(),/没有交集/);
+  await p.locator('#cards input[data-field="value"]').first().fill('6');
+  await el('run').click();assert.match(await el('summary').innerText(),/股息率 < 6%.*股息率 > 3%/);
+  await query('股息率大于0%');await el('run').click();
+  assert.match(await el('tabs').innerText(),/入选 851/);
+  assert.equal(await p.locator('#plot circle[fill="#1748bc"]').count(),784);
+  assert.match(await el('legend').textContent(),/图中入选 784 只 \/ 共入选 851 只.*67 只缺少有效市盈率或波动率/);
   await query('经营好转，估值合理，走势稳');await p.getByRole('button',{name:'采用营收同比 > 0%'}).click();await el('run').click();assert.match(await el('tabs').innerText(),/入选 76/);
   await query('营收同比收紧到7%，其他条件不变');await el('run').click();assert.match(await el('tabs').innerText(),/入选 54/);
   await el('rows').locator('input').nth(0).check();await el('rows').locator('input').nth(1).check();await el('compare').click();assert.match(await el('modalBody').innerText(),/基本每股盈余/);await el('close').click();

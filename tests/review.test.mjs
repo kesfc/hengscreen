@@ -4,23 +4,32 @@ import {parseIntent,parseFollowUp} from '../dist/nlp.mjs';
 import {verifyValuation} from '../dist/exchange.mjs';
 import {fetchFuyaoQuote} from '../scripts/fuyao-quote.mjs';
 test('审查原句中的相反偏好与跨分句营收上下限均不能执行',()=>{
-  for(const q of ['越便宜越好同时要求估值高','低估值、高估值','便宜又贵','既要低波动又要高波动','营收同比大于20%且小于10%']){
+  for(const q of ['越便宜越好同时要求估值高','低估值、高估值','便宜又贵','既要低波动又要高波动','营收同比大于20%且小于10%','收盘价大于50且小于20','市净率大于2且小于1','股息率大于5%且小于2%']){
     const p=parseIntent(q);assert.equal(p.status,'clarify',q);assert.match(p.messages.join(''),/冲突|同时要求/);
   }
   assert.equal(parseIntent('市盈率不低于25且不高于25').status,'ready');
+  assert.equal(parseIntent('收盘价20元以内，波动率小于30%').status,'ready');
+  assert.equal(parseIntent('收盘价在10到20元之间').conditions.length,2);
+  assert.deepEqual(parseIntent('20日涨跌幅大于5%，20日波动率小于30%').conditions.map(c=>c.metric),['periodReturn','vol']);
 });
 test('合规问法与已披露事实分流',()=>{
- for(const q of ['台积电现在能买吗','哪只股票能翻倍','买哪只最安全','满仓买哪只','今年肯定赚钱的股票','能让我发财的股票','会不会涨','未来一年涨最多的','推荐一只好股票','我想买点好股票'])assert.equal(parseIntent(q).status,'blocked',q);
+ for(const q of ['台积电现在能买吗','哪只股票能翻倍','买哪只最安全','满仓买哪只','今年肯定赚钱的股票','能让我发财的股票','会不会涨','未来一年涨最多的','推荐一只好股票','我想买点好股票','下周大涨的股票','下个月暴涨的'])assert.equal(parseIntent(q).status,'blocked',q);
  assert.equal(parseIntent('能赚钱的').profitQuestion,true);
+ assert.equal(parseIntent('挣钱的股票').profitQuestion,true);
 });
 test('常用同义词、混合条件和行业排除不丢失意图',()=>{
- for(const q of ['营收增长','收入增长','经营好转','10月营收正增长'])assert.equal(parseIntent(q).proposal.metric,'growth',q);
+ for(const q of ['营收增长','收入增长','营收增加','经营好转','10月营收正增长'])assert.equal(parseIntent(q).proposal.metric,'growth',q);
+ assert.equal(parseIntent('高股息、低市净率').choices.length,2);
+ assert.equal(parseIntent('分红高一点').choices.length,1);
  const p=parseIntent('高成长低估值但波动极小');assert.equal(p.proposal.metric,'growth');assert.deepEqual(p.conditions.map(c=>c.metric),['pe','vol']);
  const mixed=parseIntent('便宜点能分红、稳一点的股票');assert.equal(mixed.status,'clarify');assert.deepEqual(mixed.conditions.map(c=>c.metric),['pe','vol']);
  const a=parseIntent('不要金融股，股息率大于3%');assert.equal(a.status,'ready');assert.equal(a.conditions[0].op,'neq');
  assert.equal(parseIntent('盈利能力强').choices.length,1);
  const add=parseFollowUp('加上营收同比大于5%',a.conditions);assert.equal(add.conditions.length,3);assert.equal(parseFollowUp('去掉波动率条件',add.conditions).status,'clarify');
  assert.equal(parseFollowUp('删除股息率条件',add.conditions).conditions.length,2);
+ const cnBase=parseIntent('收盘价低于20元，当日涨跌幅大于1%，波动率小于30%').conditions;
+ assert.equal(parseFollowUp('去掉收盘价条件',cnBase).conditions.length,2);
+ assert.equal(parseFollowUp('删除当日涨跌幅条件',cnBase).conditions.length,2);
 });
 test('交易所原表核对，能区分一致、冲突、错期、缺行及服务异常',async()=>{
  const stock={code:'TEST',rawPe:'12.0',rawPb:'1.3',rawYield:'0.00',fiscalQuarter:'115/3'};
