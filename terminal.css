@@ -163,3 +163,9 @@ footer{border-top:1px solid var(--line);padding:12px 0;color:var(--muted)}
   .section-head{flex-wrap:wrap}
   footer{flex-wrap:wrap}
 }
+#pagination,.page-number{display:flex;align-items:center;gap:6px}
+#pagination{flex-wrap:wrap}
+.page-number{margin:0;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+#pageNumber{box-sizing:border-box;width:4.5em;padding:4px;text-align:center;font:inherit;appearance:textfield}
+#pageNumber::-webkit-inner-spin-button,#pageNumber::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+@media(max-width:400px){#pagination{gap:4px}#pagination .outline{padding-inline:6px}.page-number{gap:3px}#pageNumber{width:4em}}
