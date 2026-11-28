@@ -268,6 +268,26 @@ test('编辑器回填条件重解析保留指标、边界、行业和逐卡缺�
   for(const code of Object.keys(industries)){
     for(const op of ['eq','neq'])roundTrip({metric:'industry',op,value:Number(code)});
   }
+  for(const [comparison,op] of [['≤','lte'],['<=','lte'],['不超过','lte'],['小于或等于','lte'],
+    ['>=','gte'],['至少','gte'],['严格小于','lt'],['严格大于','gt'],['==','eq'],['等于','eq']]){
+    for(const marker of ['','（缺数放行）']){
+      const query='收盘价 < 30元，市盈率 '+comparison+' 25倍'+marker;
+      const result=parseIntent(query);
+      assert.equal(result.status,'ready',query);
+      assert.deepEqual(result.conditions.map(c=>[c.metric,c.op,c.value,!!c.allowMissing]),
+        [['close','lt',30,false],['pe',op,25,!!marker]],query);
+      assert.equal(parseIntent(query.replace('25倍','25%')).status,'clarify',query);
+    }
+  }
+  for(const bound of ['PE 25倍以内','本益比25倍及以下','市盈率不超过二十五倍']){
+    const result=parseIntent('收盘价 < 30元，'+bound+'（缺数放行）');
+    assert.equal(result.status,'ready',bound);
+    assert.deepEqual(result.conditions.map(c=>[c.metric,c.op,c.value,!!c.allowMissing]),
+      [['close','lt',30,false],['pe','lte',25,true]],bound);
+  }
+  for(const bound of ['PE 25%以内','低估值','只要市盈率缺失的','PE ≤ 25倍（缺数放行）']){
+    assert.equal(parseIntent(bound+'（缺数放行）').status,'clarify',bound);
+  }
   const ordered=parseIntent('营收同比 ≥ -2.5%，市盈率 ≤ 25倍（缺数放行），市盈率升序');
   assert.equal(ordered.status,'ready');
   assert.deepEqual(ordered.order,{metric:'pe',dir:-1});

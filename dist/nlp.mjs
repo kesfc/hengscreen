@@ -5,6 +5,7 @@ import {validate, metrics, operators} from './engine.mjs';
 
 export const modelName = '本地中文意图模型 · TF-IDF / KNN';
 const missingApproval='（缺数放行）';
+const normalizedApproval=missingApproval.normalize('NFKC');
 export function describeRule(c) {
   const condition=c.metric==='industry'
     ?(c.op==='eq'?'保留':'排除')+industries[c.value]
@@ -14,18 +15,16 @@ export function describeRule(c) {
 
 // Accept only a complete editor clause. Unrecognised qualifiers still go through intent clarification.
 const editorMetrics=new Map(Object.entries(metrics).map(([key,m])=>[m.short.replace(/\s/g,''),key]));
-const editorOperators=new Map(Object.entries(operators).map(([key,o])=>[o.symbol,key]));
 function readEditorRule(evidence) {
   const compact=evidence.normalize('NFKC').replace(/\s/g,'');
-  const suffix=missingApproval.normalize('NFKC');
-  const allowMissing=compact.endsWith(suffix);
-  const bound=allowMissing?compact.slice(0,-suffix.length):compact;
-  const match=bound.match(/^([^<>=≤≥]+)([<>=≤≥])([-+]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?)(元|倍|%)$/i);
+  const allowMissing=compact.endsWith(normalizedApproval);
+  const bound=allowMissing?compact.slice(0,-normalizedApproval.length):compact;
+  const match=bound.match(editorBoundPattern);
   let rule;
   if(match){
     const metric=editorMetrics.get(match[1]);
     if(!metric||metrics[metric].unit!==match[4])return null;
-    rule={metric,op:editorOperators.get(match[2]),value:Number(match[3])};
+    rule={metric,op:comparatorMap.get(match[2]),value:Number(match[3])};
   }else{
     // Preserve the exchange's own industry spelling, including punctuation and Chinese numerals.
     if(!/^(?:保留|排除)/.test(bound))return null;
@@ -86,6 +85,9 @@ const comparators = Object.entries(comparatorGroups).flatMap(([op, words]) => wo
 comparators.sort((a, b) => b[0].length - a[0].length);
 const comparatorMap = new Map(comparators);
 const comparatorPattern = comparators.map(([word]) => word).join('|');
+const editorBoundPattern=new RegExp(
+  '^('+[...editorMetrics.keys()].join('|')+')('+comparatorPattern+')('+numberPattern+'(?:e[+-]?[0-9]+)?)(元|倍|%)$','i'
+);
 const prefixPattern = new RegExp('(' + comparatorPattern + ')\\s*(' + numberPattern + ')' + unit, 'gi');
 const suffixPattern = new RegExp('(' + numberPattern + ')' + unit + '\\s*(及以下|及以上|或以下|或以上|以内|以下|以上|以外)', 'gi');
 const rangePattern = new RegExp('(' + numberPattern + ')' + unit + '\\s*(?:至|到|~|–|-|—)\\s*(' + numberPattern + ')' + unit, 'i');
@@ -308,6 +310,25 @@ export function parseIntent(text, defaults = {pe:25, vol:30}, classifier = class
     }
     if(/排序|排列|升序|降序|从[高低大小]到[高低大小]|由[高低大小]到[高低大小]/.test(evidence)){
       messages.push('无法完整执行「'+evidence+'」的排序。请把筛选条件与单项排序分别写出。');continue;
+    }
+    // A policy annotation modifies an explicit threshold, including ordinary language such as “PE 25倍以内”.
+    const annotated=evidence.match(/^(.*?)\(\s*缺数放行\s*\)$/u);
+    if(annotated){
+      const bound=annotated[1].trim();
+      if(bound&&!bound.includes('缺数放行')){
+        const parsed=parseIntent(bound,defaults,classifier,currency);
+        const metric=parsed.conditions[0]?.metric;
+        if(parsed.status==='ready'&&metric&&!parsed.order&&parsed.conditions.every(c=>c.source==='explicit'&&c.metric===metric)){
+          conditions.push(...parsed.conditions.map(c=>({...c,allowMissing:true,evidence})));
+          retainMissing.push(metric);
+          previousMetric=metric;
+          continue;
+        }
+        messages.push(...parsed.messages);
+      }
+      messages.push('请为缺数放行写明一个指标及其完整门槛，并使用对应单位。');
+      previousMetric=null;
+      continue;
     }
     if(/(?:缺失|缺数|为空)/.test(evidence)){
       messages.push('当前不支持将字段缺失作为入选条件。执行具体指标后，可打开“待核验”查看缺数记录。');continue;

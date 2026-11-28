@@ -105,25 +105,39 @@ async function verifyDraftEdits(page, stocks) {
   await page.getByRole('button',{name:/缺市盈率时直接放行/}).click();
   await el('run').click();await saveBoth('单卡重解析');
   for(const route of savedRoutes){
-    for(const [name,limit,expected] of [
-      ['旧版已放行',30,inclusive],['旧版已放行',29,inclusive29],['单卡重解析',null,peOnly],
+    const equivalentBounds=['≤','<=','不超过'].flatMap(op=>[
+      {op,allowMissing:true,expected:inclusive},{op,allowMissing:false,expected:matching},
+    ]);
+    for(const {op='≤',limit=30,allowMissing=true,expected} of [
+      ...equivalentBounds,{limit:29,expected:inclusive29},{limit:null,expected:peOnly},
     ]){
+      const name=limit===null?'单卡重解析':'旧版已放行';
       await fresh();await restore(route,name);
-      if(limit===29){
-        const text=await el('query').inputValue();
-        assert.ok(text.includes('30元'));
-        await el('query').fill(text.replace('30元','29元'));
-      }
+      const original=await el('query').inputValue();
+      let query=original.replace('≤',op);
+      if(limit===29)query=query.replace('30元','29元');
+      if(!allowMissing)query=query.replace('（缺数放行）','');
+      if(original!==query)await el('query').fill(query);
       await el('parse').click();
       assert.ok(await el('run').isEnabled(),route+' '+name);
       assert.equal(await page.locator('#cards .card').count(),limit===null?1:2);
       const peCard=page.locator('#cards .card').filter({has:page.locator('option[value=pe]:checked')});
       assert.equal(await peCard.locator('[data-field=value]').inputValue(),'25');
-      assert.match(await peCard.innerText(),/缺数放行/);
+      assert.equal(await peCard.locator('[data-field=op]').inputValue(),'lte');
+      assert.equal((await peCard.innerText()).includes('缺数放行'),allowMissing);
+      if(limit!==null){
+        const priceCard=page.locator('#cards .card').filter({has:page.locator('option[value=close]:checked')});
+        assert.equal(await priceCard.locator('[data-field=op]').inputValue(),'lt');
+        assert.equal(await priceCard.locator('[data-field=value]').inputValue(),String(limit));
+      }
       await el('run').click();
-      assert.equal(await page.locator('[data-tab=unknown]').innerText(),'待核验 0');
+      assert.equal(await page.locator('[data-tab=unknown]').innerText(),'待核验 '+(allowMissing?0:missing.length));
       assert.deepEqual(await csvCodes(),expected.map(s=>s.code));
     }
+    await fresh();await restore(route,'旧版已放行');
+    const invalid=(await el('query').inputValue()).replace('≤','不超过').replace('25倍','25%');
+    await el('query').fill(invalid);await el('parse').click();
+    assert.ok(await el('run').isDisabled(),'Invalid PE unit must require clarification');
   }
   const legacyCount=await page.evaluate(()=>{
     let changed=0;
