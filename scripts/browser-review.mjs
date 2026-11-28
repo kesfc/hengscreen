@@ -30,6 +30,25 @@ async function verifyDraftEdits(page, stocks) {
   const missing=under30.filter(lacksPe);
   const inclusive=under30.filter(s=>meetsLimit(s)||lacksPe(s));
   assert.deepEqual([matching.length,missing.length,inclusive.length,under30.length],[213,171,384,466]);
+  const excludedCodes=under30.filter(s=>![17,24].includes(s.industry)).map(s=>s.code);
+  assert.equal(excludedCodes.length,442);
+  for(const pair of ['金融和半导体','半导体、金融']){
+    await fresh();await enter('排除'+pair+'，收盘价低于30元');await el('run').click();
+    assert.equal(await page.locator('[data-tab=unknown]').innerText(),'待核验 1');
+    assert.deepEqual(await csvCodes(),excludedCodes);
+  }
+  await fresh();await enter('只看金融或半导体，收盘价低于30元');await el('run').click();
+  const unionDownload=page.waitForEvent('download');await el('exportCsv').click();
+  const csv=await readFile(await (await unionDownload).path(),'utf8');
+  const unionRows=csv.trim().split(/\r?\n/).slice(1);
+  assert.deepEqual(unionRows.map(line=>line.split(',')[0]),under30.filter(s=>[17,24].includes(s.industry)).map(s=>s.code));
+  assert.match(unionRows.find(line=>line.startsWith('2342,')),/符合:保留金融保险业或半导体业（命中半导体业）/);
+  await fresh();await enter('市盈率低于20倍，收盘价低于30元');await el('run').click();
+  await enter('市盈率改为25倍及以下，其他条件不变');await el('run').click();
+  assert.deepEqual(await csvCodes(),matching.map(s=>s.code));
+  await enter('台积电的营收同比和股息率各是多少');await el('modal').waitFor();
+  assert.match(await el('modalBody').innerText(),/营收同比 59\.71%（2026-10.*股息率 1\.01%（2026-11-27，股利年度 114/);
+  await el('close').click();assert.ok(await el('run').isDisabled());
   const options=[
     [/保持严格三态/,matching,171],
     [/缺市盈率时直接放行/,inclusive,0],

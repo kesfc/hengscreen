@@ -1,4 +1,4 @@
-import {industries,industryRule,mentionsIndustry,splitIndustryScope,splitIndustryUnion} from './industries.mjs';
+import {industries,industryRule,mentionsIndustry,splitIndustryScope,splitIndustryUnion,scopeIndustryExclusions} from './industries.mjs';
 import model from './intent-model.mjs';
 import {classify} from './intent-features.mjs';
 import {validate, metrics, operators} from './engine.mjs';
@@ -278,7 +278,9 @@ export function parseIntent(text, defaults = {pe:25, vol:30}, classifier = class
     return finish('clarify');
   }
   let previousMetric = null;
-  const clauses=text.split(/[，,；;。！？!?\n]/u).flatMap(part=>{
+  const scopedText=text.split(/([，,；;。！？!?\n]|并且|而且|同时|并满足|且|但是|但)/u)
+    .map(scopeIndustryExclusions).join('');
+  const clauses=scopedText.split(/[，,；;。！？!?\n]/u).flatMap(part=>{
     const raw=part.trim();
     if(readEditorRule(raw))return [raw];
     const segmented=normalizePhrase(raw)
@@ -637,7 +639,7 @@ const commandPattern = new RegExp(
   '^(?:麻烦|请|再|帮我|只|仅|把|将)*' +
   '(收盘价|当日涨跌幅|市净率|股息率|基本每股盈余|每股收益|EPS|20日涨跌幅|营收同比|单月营收同比|市盈率|本益比|估值|P\\/?E|(?:(?:近|过去|最近)?20(?:个)?(?:交易)?[日天])?(?:年化|历史)?波动率|波动)' +
   '(?:的)?(上限|下限|阈值|门槛|条件)?(?:再)?(' + editVerbs + ')(?:到|至|为|成)' +
-  '(' + numberPattern + ')(元|倍|%)?(及以下|以下|以内|及以上|以上)?(?:吧)?$', 'i'
+  '(' + numberPattern + ')(元|倍|%)?(及以下|或以下|以下|以内|及以上|或以上|以上)?(?:吧)?$', 'i'
 );
 const boundMatches = {
   上限: ['lt','lte'],
@@ -815,9 +817,10 @@ export function parseFollowUp(text, applied, currency = 'TWD') {
     const {rule, i} = matches[0];
     const value = Number(numeric);
     if(target.unit==='%'&&!specifiedUnit&&value!==0&&Math.abs(value)<1)return explain('目标值未写百分号。请明确写为 '+value+'% 或 '+Number((value*100).toPrecision(15))+'%。');
-    if (value === rule.value) return explain(target.short + '已经是这个阈值，请给出不同的目标值。');
+    const nextOp=dirSuffix?(suffixBoundary==='上限'?'lte':'gte'):rule.op;
+    if (value === rule.value && nextOp===rule.op) return explain(target.short + '已经是这个阈值，请给出不同的目标值。');
     const upperBound = boundMatches.上限.includes(rule.op);
-    const direction = rule.op === 'eq' ? '平移' : (value > rule.value) === upperBound ? '放宽' : '收紧';
+    const direction = value===rule.value?'放宽':rule.op === 'eq' ? '平移' : (value > rule.value) === upperBound ? '放宽' : '收紧';
     const intent = /放宽|放松/.test(verb) ? '放宽' : /收紧|收窄/.test(verb) ? '收紧' : null;
     const previous = operators[rule.op].symbol + ' ' + rule.value + target.unit;
     if (intent && intent !== direction) {
@@ -829,10 +832,10 @@ export function parseFollowUp(text, applied, currency = 'TWD') {
     }
 
     const conditions = applied.map(c => ({...c}));
-    conditions[i] = {...rule, value, source:'explicit', evidence:text.trim()};
+    conditions[i] = {...rule, op:nextOp, value, source:'explicit', evidence:text.trim()};
     const error = validate(conditions);
     if (error) return explain(error);
-    const summary = target.short + ' ' + previous + ' 调整为 ' + operators[rule.op].symbol + ' ' +
+    const summary = target.short + ' ' + previous + ' 调整为 ' + operators[nextOp].symbol + ' ' +
       value + target.unit + '（' + direction + '）。' + (conditions.length > 1 ? '其余 ' + (conditions.length - 1) + ' 条沿用上次执行条件。' : '') + '请核对后执行。';
     return {status:'ready', conditions, keepOrder:true, messages:[summary], model:modelName};
   }

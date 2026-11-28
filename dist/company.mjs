@@ -1,4 +1,9 @@
 import {parseIntent} from './nlp.mjs';
+import {metrics} from './engine.mjs';
+
+const lookupFields=new Map(Object.entries(metrics).filter(([m])=>!['industry','lastPrice'].includes(m))
+  .flatMap(([m,field])=>[field.short,field.label].map(name=>[name.replace(/\s/g,''),m])));
+for(const [name,m] of Object.entries({每股收益:'eps',EPS:'eps',年化波动率:'vol',本益比:'pe',殖利率:'divYield'}))lookupFields.set(name,m);
 
 // A named-company question must never become a market-wide screen.
 export function companyQuestion(text,stocks,currency='TWD') {
@@ -25,6 +30,9 @@ export function companyQuestion(text,stocks,currency='TWD') {
   const question=rawQuestion.replace(/是否|是不是/,'');
   if(!question)return {stock,rules:[],hasRelative};
   const strippedRel=question.replace(/^(?:现在|目前|当前|最近|近期)(?:的)?/,'');
+  const fields=strippedRel.replace(/\s+/g,'').replace(/(?:各自|分别|各)?(?:是多少|为多少|多少)$/,'')
+    .split(/以及|和|与|及|、|[，,]/).map(name=>lookupFields.get(name));
+  if(fields.length>1&&fields.every(Boolean))return {stock,rules:[],fields:[...new Set(fields)],hasRelative};
   const parts=strippedRel.split(/[，,；;。？?]/).map(part=>part.trim()).filter(Boolean);
   const stabilityQuestion=/^(?:也|还|再)?(?:看看|看下)?(?:符不符合|是否符合|符合|算不算|是否算)(?:我说的)?稳健(?:型)?(?:选股)?(?:的)?(?:条件|标准|要求|标的)?$/;
   const needsStabilityCriteria=parts.length===2&&stabilityQuestion.test(parts[1]);

@@ -135,12 +135,20 @@ function csvNum(value, metric = '', checks = null) {
 }
 function csvChecks(checks) {
   if(!Array.isArray(checks)||!checks.length)return '';
+  const union=checks.filter(c=>c.unionValues?.length>1);
   return checks.map(c=>{
+    if(c.unionValues?.length>1){
+      if(c!==union[0])return '';
+      const state=union.find(item=>item.state!=='pass')?.state??'pass';
+      const names=c.unionValues.map(v=>industries[v]).join('或');
+      const hit=c.missing?(state==='pass'?'行业缺数放行':'行业缺数据'):(state==='pass'?'命中':'实际行业为')+industries[c.actual];
+      return csvStates[state]+':保留'+names+'（'+hit+'）';
+    }
     const label=c.metric==='industry'
-      ?(c.unionValues?.length>1?'保留'+(industries[c.value]??c.value)+'(多行业并集)':(c.op==='eq'?'保留':'排除')+(industries[c.value]??c.value))
+      ?(c.op==='eq'?'保留':'排除')+(industries[c.value]??c.value)
       :(metrics[c.metric]?.short??c.metric)+(operators[c.op]?.symbol??c.op)+c.value+(metrics[c.metric]?.unit??'');
     return (csvStates[c.state]??c.state)+':'+label+(c.allowMissing&&c.missing?'(缺数放行)':'');
-  }).join('；');
+  }).filter(Boolean).join('；');
 }
 export function buildCsv(rows,{market='tw',asOf='',researchAsOf=''}={}) {
   const isCN=market==='cn';

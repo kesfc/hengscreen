@@ -16,6 +16,14 @@ try{
   await $('workspace').waitFor();
   assert.equal(await $('marketCN').getAttribute('aria-current'),'page');
   assert.match(await $('poolTag').innerText(),/5,384/);
+  await input('收盘价高于8元');await $('run').click();
+  await input('收盘价改为10元及以上，其他条件不变');await $('run').click();
+  const expectedFloor=raw.rows.filter(s=>s.closes.at(-1)>=10).map(s=>s.code).sort();
+  assert.equal(expectedFloor.length,3173);
+  const floorDownload=page.waitForEvent('download');await $('exportCsv').click();
+  const floorCsv=await readFile(await (await floorDownload).path(),'utf8');
+  assert.deepEqual(floorCsv.trim().split(/\r?\n/).slice(1).map(line=>line.split(',')[0]).sort(),expectedFloor);
+  await $('reset').click();
   assert.equal(await $('pageTotal').innerText(),'539');
   await $('pageNumber').fill('539');await $('pageNumber').press('Enter');
   assert.match(await $('rowCount').innerText(),/5381–5384 \/ 5384/);

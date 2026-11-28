@@ -11,6 +11,27 @@ export function mentionsIndustry(text){
   return scopeWords.some(word=>text.includes(word));
 }
 
+// Industry names can themselves contain 及. Tokenize full names before list connectors.
+const industryTokens=new RegExp(Object.values(industries).join('|')+'|(以及|和|与|、|(?<!以)及(?!以))','gu');
+export function scopeIndustryExclusions(text){
+  let start=0, connector='', excludes=false, result='';
+  const append=end=>{
+    const term=text.slice(start,end).trim();
+    const bare=excludes&&industryRule('排除'+term);
+    const rule=bare||industryRule(term);
+    // Introduce a clause boundary so the existing parser sees the inherited operator explicitly.
+    result+=bare?'，排除'+term:connector+text.slice(start,end);
+    excludes=rule?.op==='neq';
+  };
+  for(const match of text.matchAll(industryTokens)){
+    if(!match[1])continue;
+    append(match.index);
+    connector=match[1];start=match.index+connector.length;
+  }
+  append(text.length);
+  return result;
+}
+
 export function splitIndustryUnion(text){
   const trimmed=text.trim();
   if(/^(?:不等于|不为|不是|不属于|!=|≠|不要|排除|剔除|不考虑|不含|别选|非)/.test(trimmed))return null;

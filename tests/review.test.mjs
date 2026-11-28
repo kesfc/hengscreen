@@ -367,7 +367,7 @@ test('多轮追问支持以下/以内/以上口语后缀，解析失败时标记
   const applied=parseIntent('市盈率小于25，股息率大于3%，营收同比大于0%').conditions;
   const relaxed=parseFollowUp('把市盈率放宽到35以下，其他不变',applied);
   assert.equal(relaxed?.status,'ready');
-  assert.deepEqual(relaxed.conditions.map(c=>[c.metric,c.op,c.value]),[['pe','lt',35],['divYield','gt',3],['growth','gt',0]]);
+  assert.deepEqual(relaxed.conditions.map(c=>[c.metric,c.op,c.value]),[['pe','lte',35],['divYield','gt',3],['growth','gt',0]]);
 
   const baseVol=parseIntent('市盈率不超过25倍，波动率不超过30%').conditions;
   const tightened=parseFollowUp('把波动率收紧到25%以内，其他不变',baseVol);
@@ -409,4 +409,30 @@ test('行业支持非前缀、等于写法与多行业并集，同行业保留�
 
   assert.equal(parseIntent('保留半导体业，排除半导体业').status,'clarify');
   assert.equal(parseIntent('市盈率低于20倍或波动率小于30%').status,'clarify');
+});
+
+test('并列行业继承排除范围；显式保留和非行业条件结束继承',()=>{
+  for(const join of ['和','、','与','以及','及']){
+    for(const [left,right,ids] of [['金融','半导体',[17,24]],['半导体','金融',[24,17]]]){
+      const p=parseIntent('排除'+left+join+right+'，收盘价低于30元');
+      assert.equal(p.status,'ready');
+      assert.deepEqual(p.conditions.map(c=>[c.metric,c.op,c.value]),
+        [['industry','neq',ids[0]],['industry','neq',ids[1]],['close','lt',30]]);
+    }
+  }
+  assert.deepEqual(parseIntent('排除金融和半导体和保留光电').conditions.map(c=>c.op),['neq','neq','eq']);
+  assert.deepEqual(parseIntent('排除电脑及周边设备业和半导体').conditions.map(c=>c.value),[25,24]);
+  assert.equal(parseIntent('排除金融和半导体或波动率低于30%').status,'clarify');
+});
+test('追问显式包含端点，未指定端点时保持原有严格口径',()=>{
+  for(const [start,edit,expected] of [
+    ['市盈率低于25倍','市盈率改为25倍及以下','lte'],
+    ['收盘价高于10元','收盘价改为10元及以上','gte'],
+    ['市盈率低于20倍','市盈率上限改为25倍','lt'],
+    ['收盘价高于8元','收盘价下限改为10元','gt'],
+  ]){
+    const first=parseIntent(start);
+    const p=parseFollowUp(edit+'，其他条件不变',first.conditions);
+    assert.equal(p.status,'ready',edit);assert.equal(p.conditions[0].op,expected);
+  }
 });
