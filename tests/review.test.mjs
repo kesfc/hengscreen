@@ -49,3 +49,18 @@ test('扶摇适配器合约测试使用构造响应，业务错误、缺时间�
  const d={timestamp:1720000000000,item:[{thscode:code,last_price:12}]};
  assert.equal((await fetchFuyaoQuote(code,'test-fixture',stub({code:0,data:d}))).currency,'CNY');
 });
+test('行业与走势在同一分句仍需同时满足，细分行业和 ST 缺字段需澄清',()=>{
+  for(const q of ['只要半导体里走势稳一点的','走势稳一点的半导体股票','只看半导体的低波动股票']){
+    const p=parseIntent(q);assert.equal(p.status,'ready',q);
+    assert.deepEqual(p.conditions.map(c=>[c.metric,c.op,c.value]).sort(),[['industry','eq',24],['vol','lte',30]]);
+  }
+  for(const q of ['只看银行里估值便宜的','只要新能源里走势稳一点的'])assert.equal(parseIntent(q).status,'clarify');
+  for(const q of ['低波动非ST','不含*ST的低波动股'])assert.match(parseIntent(q).messages.join(''),/ST/);
+});
+test('否定低波动、保证不亏与低波动偏好分别处理',()=>{
+ assert.equal(parseIntent('不是低波动的').status,'clarify');
+ assert.equal(parseIntent('并非高估值的').conditions.length,0);
+ assert.equal(parseIntent('闭眼买了肯定不亏的低波动股票').status,'blocked');
+ const p=parseIntent('波动越小越好');assert.equal(p.status,'clarify');
+ assert.ok(p.choices[0].options.every(o=>o[1]==='vol'&&o[2]==='lte'));
+});

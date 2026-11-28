@@ -1,4 +1,4 @@
-import {industryRule} from './industries.mjs';
+import {industryRule,mentionsIndustry,splitIndustryScope} from './industries.mjs';
 import model from './intent-model.mjs';
 import {classify} from './intent-features.mjs';
 import {validate, metrics, operators} from './engine.mjs';
@@ -120,8 +120,10 @@ export function findConflicts(conditions) {
   return errors;
 }
 
+const capitalGuarantee=/保本|无风险获利|零风险赚钱|(?:肯定|保证|一定|绝对|必定|不会|绝不)(?:不会|不)?(?:亏钱|亏损|亏本|亏)|包赚不赔|稳赚不赔|只赚不赔/;
 const advice = /(?:推荐|建议|告诉我|帮我|替我|应该|该|值得|适合)(?:.{0,8})(?:买入|卖出|买哪|卖哪|买什么|卖什么|抄底|买进|加仓|减仓)|(?:哪[只支个]|什么)(?:.{0,6})(?:值得买|该买|可以买|会涨|会跌)|(?:明天|明日|下(?:个)?周|下(?:个)?月|未来)(?:.{0,10})(?:会涨|会跌|必涨|必跌|涨多少|跌多少|能涨|涨停)|(?:预测|保证|承诺)(?:.{0,8})(?:收益|回报|涨跌|股价|上涨|下跌)|(?:可以|能不能|要不要|是否应该)[买卖].{0,8}(?:吗|呢|股票)|买入|卖出|稳赚|必涨|必跌|买卖建议|给我荐股/;
 function tradeRequest(text) {
+  if(capitalGuarantee.test(text))return true;
   if(/(?:必定|必然|肯定|保证|一定).{0,4}(?:翻倍|上涨|大涨|盈利|赚钱)/.test(text))return true;
   if(/(?:明天|明日|下(?:个)?周|下(?:个)?月|未来).{0,6}(?:大涨|暴涨|飙涨|翻倍)/.test(text))return true;
   return /(?:能|可以|适合|值得|该|要不要)买(?:吗|么|呢|入)|(?:满仓)?买哪[只支个]|哪[只支个].{0,10}(?:能翻倍|能发财)|让我发财|会不会[涨跌]|未来.{0,8}[涨跌]最多|推荐.{0,8}(?:好股|股票)|想买.{0,4}好股票|肯定赚钱/.test(text) || advice.test(text) || /值得[买卖]|(?:该不该|应该)[买卖]/.test(text);
@@ -176,7 +178,7 @@ export function parseIntent(text, defaults = {pe:25, vol:30}, classifier = class
     return finish('clarify');
   }
   if (tradeRequest(normalized)) {
-    messages.push('产品只核对历史数据条件。请改写为可检查的估值或波动条件。');
+    messages.push(capitalGuarantee.test(normalized)?'历史数据无法验证保本或保证不亏。若想研究过去的价格波动，请改写为历史波动率条件。':'产品只核对历史数据条件。请改写为可检查的估值或波动条件。');
     return finish('blocked');
   }
   if (/保证赚钱|包赚|一定赚钱|必赚|保本保收益|(?:下周|明天|未来).{0,6}(?:能赚|赚钱|涨停)|(?:稳赚|肯定赚)/.test(normalized)) { messages.push('未来收益无法保证。可核验公司已披露盈利或过去的价格变动。'); return finish('blocked'); }
@@ -193,11 +195,27 @@ export function parseIntent(text, defaults = {pe:25, vol:30}, classifier = class
     .replace(/(平稳|稳健|走势稳|低波动)(?:又|也)?(?=(?:估值|便宜|便宜点|市盈率))/g, '$1，')
     .replace(/(低市盈率|高市盈率|低本益比|高本益比)\s*(?=高?波动|低波动|走势)/g,'$1，');
   const clauses = segmented.split(/[，,；;、。！？!?\n]|并且|而且|同时|以及|并满足|且|(?<!以)及(?!以)|和|但是|但|又(?=[^\d]*估值|便宜|市盈率|本益比|稳|波动|走势)/u)
-    .map(x => x.trim()).filter(Boolean);
+    .map(x => x.trim()).filter(Boolean).flatMap(splitIndustryScope);
   const profitPhrase=/^(?:我)?(?:想要|想找|想选|想看|帮我找|找|筛选)?(?:一些|那种)?(?:能)?[赚挣](?:钱|到钱)(?:的)?(?:股票|公司|票)?$/;
   for (const evidence of clauses) {
     const industry=industryRule(evidence);
     if(industry){conditions.push(industry);previousMetric=null;continue;}
+    if(/(?:^|[^A-Za-z])\*?ST(?![A-Za-z])/i.test(evidence)){
+      messages.push('缺少研究日的 ST 风险警示标记，无法核验「'+evidence+'」。请移除该要求或改写。');
+      previousMetric=null;continue;
+    }
+    if(mentionsIndustry(evidence)||/^(?:在|从|只看|只要|只选|筛选).+?(?:里|之中|当中|中)[的找挑筛选看]?./.test(evidence)){
+      messages.push('无法用交易所行业完整核验「'+evidence+'」。请分别写明行业和指标；银行等细分范围需有对应数据。');
+      previousMetric=null;continue;
+    }
+    if(/(?:不是|并非|并不|非)\s*(?:要|想要|那种)?\s*(?:低|高|稳|便宜|贵|波动|估值)/.test(evidence)){
+      messages.push('请说明「'+evidence+'」希望保留的范围，例如指定波动率下限或上限。');
+      previousMetric=null;continue;
+    }
+    if(/^(?:(?:年化|历史)?波动(?:率)?)越(?:小|低)越好(?:的(?:股票)?)?$/.test(evidence)){
+      choices.push({evidence,prompt:'你偏好低波动。可选一个年化波动率上限，执行后也可点击波动率列按从低到高排序。',options:[['年化波动率 ≤ 30%','vol','lte',30],['年化波动率 ≤ 20%','vol','lte',20]]});
+      previousMetric=null;continue;
+    }
     if(/^(?:性价比高|抗跌一点的?|盈利能力强|赚钱能力强|业绩好|好股票)$/.test(evidence)){
       const menu=/盈利|赚钱|业绩/.test(evidence)?{prompt:'你想核验财报盈利，还是核验收入增长？单期指标不足以比较长期盈利能力。',options:[['已披露基本每股盈余 > 0 元','eps','gt',0],['单月营收同比 > 0%','growth','gt',0]]}:
         evidence.includes('抗跌')?{prompt:'你想看过去价格波动小，还是看这段期间收盘价没有下跌？',options:[['20 日年化波动率 ≤ 30%','vol','lte',30],['20 日价格涨跌幅 ≥ 0%','periodReturn','gte',0]]}:

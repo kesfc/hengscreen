@@ -1,3 +1,4 @@
+import {priceReturn} from './price-return.mjs';
 import {parseIntent,parseFollowUp} from './nlp.mjs';
 import {metrics} from './engine.mjs';
 export const archiveSource='https://doi.org/10.5281/zenodo.22234132';
@@ -22,8 +23,8 @@ export function readAShare(raw){
       vol=Math.sqrt(daily.reduce((s,v)=>s+(v-mean)**2,0)/(daily.length-1)*252)*100;
     }
     return {...r,name:r.name||r.code,officialName:r.name,close,vol,
-      dayReturn:positive(close)&&positive(r.previousClose)?(close/r.previousClose-1)*100:null,
-      periodReturn:positive(close)&&positive(first)?(close/first-1)*100:null,
+      dayReturn:priceReturn(close,r.previousClose),
+      periodReturn:priceReturn(close,first),
       closes:r.closes.map((value,i)=>({date:dates[i],close:value}))};
   });
   return {stocks,asOf:raw.asOf,researchAsOf:raw.asOf,namesRetrieved:raw.namesRetrieved,market:'A 股历史行情',

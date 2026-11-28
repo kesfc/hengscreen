@@ -17,7 +17,10 @@ test('名录完整；按独立的一遍方差算法复算全部窗口、端点�
     const prices=s.closes.map(p=>p.close);
     assert.equal(s.pe,Number(String(s.rawPe).replaceAll(',',''))>0?Number(s.rawPe.replaceAll(',','')):null,s.code);
     if(s.eps!==null)assert.equal(Number(s.rawEps),s.eps,s.code);
-    assert.equal(s.periodReturn,prices[0]>0&&prices.at(-1)>0?(prices.at(-1)/prices[0]-1)*100:null);
+    if(prices[0]>0&&prices.at(-1)>0){
+      const startCents=Math.round(prices[0]*100),endCents=Math.round(prices.at(-1)*100);
+      assert.equal(s.periodReturn,100*(endCents-startCents)/startCents,s.code);
+    }else assert.equal(s.periodReturn,null);
     if(prices.some(p=>p===null)){assert.equal(s.vol,null);continue;}
     let mean=0,sum=0;
     for(let i=1;i<prices.length;i++){const r=(prices[i]-prices[i-1])/prices[i-1];const delta=r-mean;mean+=delta/i;sum+=delta*(r-mean);}

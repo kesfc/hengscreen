@@ -1,3 +1,4 @@
+import {priceReturn} from './price-return.mjs';
 import {simplifyName} from './name-search.mjs';
 import {checkSnapshot} from './engine.mjs';
 
@@ -12,7 +13,7 @@ export function prepareUniverse(raw) {
     if(!Array.isArray(s.closes)||s.closes.length!==21||s.closes.some((p,i)=>p.date!==dates[i]||(p.close!==null&&!(Number.isFinite(p.close)&&p.close>0)))||s.close!==s.closes.at(-1).close)throw Error(s.code+' 收盘记录异常');
     if(['eps','pb','divYield'].some(k=>s[k]!==null&&!Number.isFinite(s[k]))||!Number.isInteger(s.industry))throw Error(s.code+' 财报或行业字段异常');
     const start=s.closes[0].close;
-    return {...s,name:simplifyName(s.name),periodReturn:start>0&&s.close>0?(s.close/start-1)*100:null};
+    return {...s,name:simplifyName(s.name),periodReturn:priceReturn(s.close,start)};
   });
   return data;
 }

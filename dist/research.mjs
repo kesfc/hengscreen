@@ -1,4 +1,4 @@
-import {difference, usableValue, operators, screen, validate} from './engine.mjs';
+import {difference, usableValue, matchesRule, screen, validate} from './engine.mjs';
 
 export function metricContext(stocks, rule) {
   const values=stocks.map(s=>s[rule.metric]).filter(n=>usableValue(rule.metric,n)).sort((a,b)=>a-b);
@@ -6,7 +6,7 @@ export function metricContext(stocks, rule) {
     const value=values[Math.ceil(values.length*percent/100)-1];
     return {percent,value,displayValue:Number.isFinite(value)?Number(value.toFixed(2)):null};
   });
-  return {valid:values.length,total:stocks.length,matched:values.filter(n=>operators[rule.op].test(n,rule.value)).length,ranks};
+  return {valid:values.length,total:stocks.length,matched:stocks.filter(s=>matchesRule(s,rule)).length,ranks};
 }
 
 // A stock is reachable by changing a single bound only if every other check passes.
@@ -15,12 +15,13 @@ export function nextBoundary(rows, rules, i) {
   if(rule.metric==='industry'||rule.op==='eq') return null;
   const upper=['lt','lte'].includes(rule.op);
   const near=rows.filter(r=>r.checks[i].state==='fail'&&r.checks.every((c,j)=>i===j||c.state==='pass'))
-    .map(r=>r.checks[i].actual).sort((a,b)=>upper?a-b:b-a)[0];
+    .map(r=>r.stock).sort((a,b)=>upper?a[rule.metric]-b[rule.metric]:b[rule.metric]-a[rule.metric])[0];
   if(near===undefined) return null;
   // Select the nearest usable two-decimal input, correcting strict and float boundaries.
-  let cents=upper?Math.ceil(near*100-1e-9):Math.floor(near*100+1e-9);
+  const actual=near[rule.metric];
+  let cents=upper?Math.ceil(actual*100-1e-9):Math.floor(actual*100+1e-9);
   const direction=upper?1:-1;
-  if(!operators[rule.op].test(near,cents/100)) cents+=direction;
+  if(!matchesRule(near,{...rule,value:cents/100})) cents+=direction;
   const value=cents/100;
   const revised=rules.map((c,j)=>j===i?{...c,value}:c);
   if(validate(revised)) return null;

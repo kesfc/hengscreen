@@ -1,3 +1,6 @@
+import {metricContext} from '../dist/research.mjs';
+import {priceReturn} from '../dist/price-return.mjs';
+import {companyQuestion} from '../dist/company.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -93,4 +96,29 @@ test('货币金额按所属市场解析，跨币种与附加约束保留澄清',
   }
   assert.equal(parseAShare('收盘价低于20元人民币排除ST').status,'clarify');
   assert.equal(parseIntent('市净率低于2新台币').status,'clarify');
+});
+
+test('A 股逐只核对日涨幅的严格边界、相等与缺失，以及侧栏覆盖数',()=>{
+  for(const [op,limit,count] of [['eq',10,8],['gt',10,47],['eq',-10,3],['gte',10,55]]){
+    const rule={metric:'dayReturn',op,value:limit};
+    const expected=raw.rows.filter(r=>{
+      if(!r.previousClose||!r.closes.at(-1))return false;
+      const begin=Math.round(r.previousClose*100),end=Math.round(r.closes.at(-1)*100);
+      const diff=(end-begin)*100-limit*begin;
+      return op==='eq'?diff===0:op==='gt'?diff>0:diff>=0;
+    }).map(r=>r.code);
+    const result=screen(stocks,[rule]);
+    assert.equal(expected.length,count);
+    assert.deepEqual(result.filter(r=>r.state==='pass').map(r=>r.stock.code),expected);
+    assert.equal(result.filter(r=>r.state==='unknown').length,281);
+    assert.equal(metricContext(stocks,rule).matched,count);
+  }
+  const s={close:4,closes:[{close:3}],periodReturn:priceReturn(4,3)};
+  // 100/3 is strictly less than the finite decimal 33.333333333333336.
+  assert.equal(screen([s],[{metric:'periodReturn',op:'lt',value:33.333333333333336}])[0].state,'pass');
+});
+test('指名单股沿用当前市场币种',()=>{
+ const c=companyQuestion('贵州茅台收盘价低于1400元人民币',stocks,'CNY');
+ assert.equal(c.rules[0].value,1400);
+ assert.match(companyQuestion('贵州茅台收盘价低于1400新台币',stocks,'CNY').error,/新台币/);
 });
