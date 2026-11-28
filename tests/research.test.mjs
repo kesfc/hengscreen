@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {screen} from '../dist/engine.mjs';
-import {metricContext,nextBoundary,readStrategies,storeStrategy,removeStrategy} from '../dist/research.mjs';
+import {metricContext,nextBoundary,readStrategies,storeStrategy,removeStrategy,readMonitors,storeMonitor,removeMonitor,checkMonitor,buildCsv} from '../dist/research.mjs';
 import {companyQuestion} from '../dist/company.mjs';
 
 const {stocks}=JSON.parse(await readFile(new URL('../dist/data/snapshot.json',import.meta.url)));
@@ -51,4 +51,38 @@ test('保存的是条件快照，读取时略过损坏条目，各次保存互�
   assert.equal(removeStrategy(storage,'other.key'),false);
   assert.equal(removeStrategy(storage,'hengscreen.strategy.v1.one'),true);
   assert.equal(readStrategies(storage).length,1);
+});
+test('监控任务持久化基线名单并按规则复核新进与移出',()=>{
+  const values=new Map();
+  const storage={get length(){return values.size;},key:i=>Array.from(values.keys())[i],getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)};
+  const rules=[rule('vol','lte',30)];
+  const saved=storeMonitor(storage,'低波动监控','2026-08-14',rules,['600001','600000','600000'],{id:'m1',market:'cn',trigger:'membership'});
+  assert.deepEqual(saved.baselineCodes,['600000','600001']);
+  values.set('hengscreen.monitor.v1.broken','{');
+  const list=readMonitors(storage);
+  assert.equal(list.length,1);
+  const diff=checkMonitor(list[0],[
+    {code:'600000',name:'甲',vol:20},
+    {code:'600001',name:'乙',vol:45},
+    {code:'600002',name:'丙',vol:18}
+  ],'2026-08-15');
+  assert.equal(diff.snapshotChanged,true);
+  assert.equal(diff.triggered,true);
+  assert.equal(diff.unchangedCount,1);
+  assert.deepEqual(diff.entered,[{code:'600002',name:'丙'}]);
+  assert.deepEqual(diff.exited,[{code:'600001',name:'乙',state:'fail'}]);
+  const enteredOnly=checkMonitor({...list[0],trigger:'entered'},[{code:'600000',name:'甲',vol:20},{code:'600001',name:'乙',vol:45}],'2026-08-15');
+  assert.equal(enteredOnly.triggered,false);
+  assert.equal(removeMonitor(storage,'other.key'),false);
+  assert.equal(removeMonitor(storage,'hengscreen.monitor.v1.m1'),true);
+  assert.equal(readMonitors(storage).length,0);
+});
+test('CSV 导出附带 BOM、安全转义与完整字段',()=>{
+  const cnRows=screen([{code:'600519',exchange:'SH',name:'=注入,测试',close:1500,dayReturn:-2.5,periodReturn:7.1,vol:22.345}],[rule('vol','lte',30)]);
+  const csv=buildCsv(cnRows,{market:'cn',asOf:'2026-08-14'});
+  assert.ok(csv.startsWith('\uFEFF'));
+  const lines=csv.slice(1).trim().split('\r\n');
+  assert.equal(lines.length,2);
+  assert.match(lines[0],/^代码,交易所,股票名称,行情日期,筛选结论/);
+  assert.match(lines[1],/600519,SH,"'=注入,测试",2026-08-14,符合,1500\.00,-2\.50,7\.10,22\.34,符合:波动率≤30%/);
 });

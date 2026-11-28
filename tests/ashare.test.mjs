@@ -122,3 +122,19 @@ test('指名单股沿用当前市场币种',()=>{
  assert.equal(c.rules[0].value,1400);
  assert.match(companyQuestion('贵州茅台收盘价低于1400新台币',stocks,'CNY').error,/新台币/);
 });
+test('A 股口语涨跌、动量澄清与未覆盖行业提示保持一致',()=>{
+ const p=parseAShare('帮我找股价20元以内、最近20天涨了的');
+ assert.equal(p.status,'ready');
+ assert.deepEqual(p.conditions.map(c=>[c.metric,c.op,c.value]),[['close','lte',20],['periodReturn','gt',0]]);
+ assert.deepEqual(parseAShare('当日上涨').conditions.map(c=>[c.metric,c.op,c.value]),[['dayReturn','gt',0]]);
+ const drop=parseAShare('最近跌得比较多但走势稳一点的');
+ assert.equal(drop.status,'clarify');
+ assert.deepEqual(drop.conditions.map(c=>[c.metric,c.op,c.value]),[['vol','lte',30]]);
+ assert.equal(drop.choices.length,1);
+ assert.equal(drop.choices[0].options.length,3);
+ const consumer=parseAShare('便宜又稳的消费股');
+ assert.equal(consumer.status,'clarify');
+ assert.deepEqual(consumer.conditions.map(c=>c.metric),['vol']);
+ assert.match(consumer.messages.join(''),/不含行业分类字段.*消费股/);
+ assert.match(consumer.messages.join(''),/缺少市盈率/);
+});

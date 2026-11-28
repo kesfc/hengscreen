@@ -1,6 +1,7 @@
+import {sourceExpiry} from './fuyao-freshness.mjs';
 // Read the documented paginated snapshot only on explicit request. An incomplete response
 // cannot be used as a full universe. Keep only the fields used by the screen in memory.
-export async function fetchFuyaoMarket(key,fetcher=fetch){
+export async function fetchFuyaoMarket(key,fetcher=fetch,clock=Date.now){
   if(!key)throw Error('扶摇尚未配置密钥。');
   const rows=[],seen=new Set(),timestamps=[];
   let total=null;
@@ -26,5 +27,7 @@ export async function fetchFuyaoMarket(key,fetcher=fetch){
     }
     if(offset+size<total&&fetcher===fetch)await new Promise(resolve=>setTimeout(resolve,230));
   }
-  return {rows,total,asOf:timestamps[0].day,startMs:Math.min(...timestamps.map(t=>t.ms)),endMs:Math.max(...timestamps.map(t=>t.ms))};
+  const now=clock();
+  const expiresAt=Math.min(...timestamps.map(t=>sourceExpiry(t.ms,now)));
+  return {expiresAt,rows,total,asOf:timestamps[0].day,startMs:Math.min(...timestamps.map(t=>t.ms)),endMs:Math.max(...timestamps.map(t=>t.ms))};
 }

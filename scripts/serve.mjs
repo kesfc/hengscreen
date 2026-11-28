@@ -10,7 +10,7 @@ const mime = {'.html':'text/html; charset=utf-8','.mjs':'text/javascript; charse
 const port = Number(process.env.PORT || 4173);
 let marketRequest,marketCache;
 async function localMarket(key){
-  if(marketCache&&Date.now()-marketCache.time<60000)return marketCache.payload;
+  if(marketCache&&Date.now()<marketCache.payload.expiresAt&&Date.now()-marketCache.time<60000)return marketCache.payload;
   if(!marketRequest)marketRequest=fetchFuyaoMarket(key).then(payload=>{marketCache={time:Date.now(),payload};return payload;}).finally(()=>{marketRequest=null;});
   return marketRequest;
 }

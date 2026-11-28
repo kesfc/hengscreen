@@ -47,7 +47,7 @@ test('扶摇适配器合约测试使用构造响应，业务错误、缺时间�
  await assert.rejects(fetchFuyaoQuote(code,'test-fixture',stub({code:2003})),/2003/);
  await assert.rejects(fetchFuyaoQuote(code,'test-fixture',stub({code:0,data:{item:[]}})));
  const d={timestamp:1720000000000,item:[{thscode:code,last_price:12}]};
- assert.equal((await fetchFuyaoQuote(code,'test-fixture',stub({code:0,data:d}))).currency,'CNY');
+ assert.equal((await fetchFuyaoQuote(code,'test-fixture',stub({code:0,data:d}),()=>d.timestamp)).currency,'CNY');
 });
 test('行业与走势在同一分句仍需同时满足，细分行业和 ST 缺字段需澄清',()=>{
   for(const q of ['只要半导体里走势稳一点的','走势稳一点的半导体股票','只看半导体的低波动股票']){
@@ -63,4 +63,40 @@ test('否定低波动、保证不亏与低波动偏好分别处理',()=>{
  assert.equal(parseIntent('闭眼买了肯定不亏的低波动股票').status,'blocked');
  const p=parseIntent('波动越小越好');assert.equal(p.status,'clarify');
  assert.ok(p.choices[0].options.every(o=>o[1]==='vol'&&o[2]==='lte'));
+});
+test('口语20日涨跌、区间动量澄清与未覆盖消费股等主题拆分',()=>{
+ const up=parseIntent('帮我找股价20元以内、最近20天涨了的');
+ assert.equal(up.status,'ready');
+ assert.deepEqual(up.conditions.map(c=>[c.metric,c.op,c.value]),[['close','lte',20],['periodReturn','gt',0]]);
+ assert.deepEqual(parseIntent('最近20天跌了的').conditions.map(c=>[c.metric,c.op,c.value]),[['periodReturn','lt',0]]);
+ assert.deepEqual(parseIntent('最近20天没跌的').conditions.map(c=>[c.metric,c.op,c.value]),[['periodReturn','gte',0]]);
+ assert.deepEqual(parseIntent('最近20天涨超5%').conditions.map(c=>[c.metric,c.op,c.value]),[['periodReturn','gt',5]]);
+ assert.deepEqual(parseIntent('最近20天跌超5%').conditions.map(c=>[c.metric,c.op,c.value]),[['periodReturn','lt',-5]]);
+ assert.deepEqual(parseIntent('股价在10到20元之间').conditions.map(c=>[c.metric,c.op,c.value]),[['close','gte',10],['close','lte',20]]);
+ const drop=parseIntent('最近跌得比较多但走势稳一点的');
+ assert.equal(drop.status,'clarify');
+ assert.deepEqual(drop.conditions.map(c=>[c.metric,c.op,c.value]),[['vol','lte',30]]);
+ assert.equal(drop.choices.length,1);
+ assert.ok(drop.choices[0].options.every(o=>o[1]==='periodReturn'&&o[2]==='lt'));
+ assert.equal(parseIntent('最近涨得比较多').choices.length,1);
+ assert.equal(parseIntent('连续上涨的股票').choices.length,1);
+ assert.equal(parseIntent('抗跌一点的股票').choices.length,1);
+ assert.equal(parseIntent('业绩好的公司').choices.length,1);
+ const consumer=parseIntent('便宜又稳的消费股');
+ assert.equal(consumer.status,'clarify');
+ assert.deepEqual(consumer.conditions.map(c=>c.metric),['pe','vol']);
+ assert.match(consumer.messages.join(''),/消费股/);
+});
+
+test('排序与过滤分开表达，百分数澄清前不执行',()=>{
+ const a=parseIntent('收盘价低于30元，同时市盈率从低到高排列');
+ assert.equal(a.status,'ready');assert.deepEqual(a.order,{metric:'pe',dir:-1});
+ assert.deepEqual(a.conditions.map(c=>[c.metric,c.op,c.value]),[['close','lt',30]]);
+ assert.equal(parseIntent('收盘价低于30元，按未知指标从高到低').status,'clarify');
+ assert.equal(parseIntent('收盘价严格小于10元').conditions[0].op,'lt');
+ const vol=parseIntent('年化波动率低于0.3');
+ assert.equal(vol.status,'clarify');assert.deepEqual(vol.choices[0].options.map(o=>o[3]),[0.3,30]);
+ assert.equal(parseIntent('年化波动率低于0.3%').status,'ready');
+ const base=parseIntent('市盈率不超过20倍，收盘价低于30元');
+ assert.deepEqual(parseFollowUp('把市盈率上限改为15倍，其他条件保持',base.conditions).conditions.map(c=>c.value),[15,30]);
 });
