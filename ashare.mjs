@@ -37,7 +37,7 @@ export function parseAShare(text,applied=[]){
     .replace(/(?:的(?:A股|股票|公司)|的票)$/,'')
     .replace(/(?:近|过去|最近)\s*20\s*(?:个交易日|天|日)(?:的)?(?:价格)?(?:涨幅|涨跌幅)/g,'20日涨跌幅')
     .replace(/收盘价([^，,且；;。]{0,15})元以内/g,'收盘价不超过$1元');
-  const p=parseFollowUp(query,applied)??parseIntent(query);
+  const p=parseFollowUp(query,applied,'CNY')??parseIntent(query,undefined,undefined,'CNY');
   const adaptMessage=m=>m
     .replace('可检查的估值或波动条件','可检查的价格、涨跌幅或波动条件')
     .replace('可写营收同比、每股盈余、历史涨跌、估值、股息率或行业，并说明方向。','当前 A 股档案可写收盘价、当日涨跌幅、20 日涨跌幅或波动率，并说明方向。')
