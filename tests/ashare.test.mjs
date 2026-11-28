@@ -144,4 +144,10 @@ test('A 股口语涨跌、动量澄清与未覆盖行业提示保持一致',()=>
  assert.deepEqual(ambCN.conditions.map(c=>c.metric),['close']);
  assert.match(ambCN.messages.join(''),/缺少市盈率/);
  assert.equal(ambCN.canReviewFinancials,true);
+ const ambSort=parseAShare('不需要考虑波动率，当日涨跌幅大于3%，按市盈率从低到高排列',prevCN);
+ assert.equal(ambSort.status,'clarify');
+ assert.equal(ambSort.order,null);
+ assert.equal(ambSort.ambiguousFollowUp.order,null);
+ assert.equal(ambSort.ambiguousFollowUp.orderRejected,true);
+ assert.match(ambSort.messages.join(''),/没有市盈率排序字段/);
 });

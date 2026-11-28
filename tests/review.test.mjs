@@ -237,4 +237,14 @@ test('同句组合增删条件、继承缺数冲突、多指标撤销与取消�
  assert.deepEqual(['pass','fail','unknown'].map(s=>allow375.filter(r=>r.state===s).length),[375,713,10]);
  const pass375Codes=new Set(allow375.filter(r=>r.state==='pass').map(r=>r.stock.code));
  for(const code of ['1218','1219','1235','1445'])assert.ok(pass375Codes.has(code),code);
+
+ // Dual clarification: both growth/choice AND missingConflicts stay present until both are resolved.
+ const dualGrowth=parseIntent('市盈率低于15倍，市盈率缺失的也要保留，经营改善');
+ assert.equal(dualGrowth.status,'clarify');
+ assert.equal(dualGrowth.proposal.metric,'growth');
+ assert.deepEqual(dualGrowth.missingConflicts,['pe']);
+ const dualVol=parseIntent('市盈率低于15倍，市盈率缺失的也要保留，年化波动率低于0.3');
+ assert.equal(dualVol.status,'clarify');
+ assert.equal(dualVol.choices.length,1);
+ assert.deepEqual(dualVol.missingConflicts,['pe']);
 });
