@@ -1,7 +1,7 @@
 import {openFuyaoScanner} from './fuyao-view.mjs';
 import {aMetrics,archiveSource,readAShare,parseAShare} from './ashare.mjs';
 import { metrics, operators, screen, validate, difference, usableValue } from './engine.mjs';
-import { parseIntent, parseFollowUp } from './nlp.mjs';
+import { describeRule as describe, parseIntent, parseFollowUp } from './nlp.mjs';
 import { metricContext, nextBoundary, readStrategies, storeStrategy, removeStrategy, readMonitors, storeMonitor, removeMonitor, checkMonitor, buildCsv } from './research.mjs';
 import { companyQuestion } from './company.mjs';
 import { verifyValuation } from './exchange.mjs';
@@ -82,10 +82,6 @@ function missingNote(rows, retainedMetrics, rules) {
 }
 let offerFinancialMarket=false, companyProfitQuery='';
 let growthProposal=null, otherIssues=false, otherIssueText='', revenueWarning='';
-function describe(c) {
-  if(c.metric==='industry')return (c.op==='eq'?'保留':'排除')+industries[c.value];
-  return metrics[c.metric].short + ' ' + operators[c.op].symbol + ' ' + c.value + metrics[c.metric].unit + (c.allowMissing?'（缺数放行）':'');
-}
 function evidenceValue(c) {
   if(['dayReturn','periodReturn'].includes(c.metric)&&c.actual===c.value&&
      operators[c.op].test(c.actual,c.value)!==(c.state==='pass')){
