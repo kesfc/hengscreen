@@ -1,4 +1,5 @@
-import {difference, usableValue, matchesRule, screen, validate} from './engine.mjs';
+import {difference, usableValue, matchesRule, screen, validate, metrics, operators} from './engine.mjs';
+import {industries} from './industries.mjs';
 
 export function metricContext(stocks, rule) {
   const values=stocks.map(s=>s[rule.metric]).filter(n=>usableValue(rule.metric,n)).sort((a,b)=>a-b);
@@ -44,10 +45,11 @@ export function readStrategies(storage) {
   }
   return entries.sort((a,b)=>b.savedAt.localeCompare(a.savedAt));
 }
-export function storeStrategy(storage,name,snapshot,rules,id=crypto.randomUUID(),market='tw') {
+export function storeStrategy(storage,name,snapshot,rules,id=crypto.randomUUID(),market='tw',order=null) {
   const cleanName=name.trim().slice(0,60);
   if(!cleanName||rules.length>8||validate(rules)) throw Error('请填写名称并保存一组有效条件。');
   const card={name:cleanName,market,snapshot,savedAt:new Date().toISOString(),rules:rules.map(({metric,op,value})=>({metric,op,value}))};
+  if(order&&Object.hasOwn(metrics,order.metric)&&[1,-1].includes(order.dir))card.order={metric:order.metric,dir:order.dir};
   storage.setItem(prefix+id,JSON.stringify(card));
   return card;
 }
@@ -55,4 +57,83 @@ export function removeStrategy(storage,key) {
   if(typeof key!=='string'||!key.startsWith(prefix))return false;
   storage.removeItem(key);
   return true;
+}
+
+const monitorPrefix='hengscreen.monitor.v1.';
+const monitorTriggers=new Set(['membership','entered','exited']);
+export function readMonitors(storage) {
+  const entries=[];
+  for(let i=0;i<storage.length;i++) {
+    const key=storage.key(i);
+    if(!key?.startsWith(monitorPrefix)) continue;
+    try {
+      const raw=JSON.parse(storage.getItem(key));
+      if(!raw||typeof raw.name!=='string'||!Array.isArray(raw.rules)||!raw.rules.length||raw.rules.length>8||validate(raw.rules))continue;
+      if(typeof raw.snapshot!=='string'||typeof raw.savedAt!=='string'||!monitorTriggers.has(raw.trigger))continue;
+      if(!Array.isArray(raw.baselineCodes)||raw.baselineCodes.some(c=>typeof c!=='string'))continue;
+      entries.push({...raw,baselineCount:raw.baselineCodes.length,key});
+    }catch(error){if(!(error instanceof SyntaxError||error instanceof TypeError))throw error;}
+  }
+  return entries.sort((a,b)=>b.savedAt.localeCompare(a.savedAt));
+}
+export function storeMonitor(storage,name,snapshot,rules,baselineCodes,{id=crypto.randomUUID(),market='tw',trigger='membership'}={}) {
+  const cleanName=String(name??'').trim().slice(0,60);
+  if(!cleanName||!Array.isArray(rules)||!rules.length||rules.length>8||validate(rules)||!monitorTriggers.has(trigger)||!Array.isArray(baselineCodes))
+    throw Error('请填写监控名称并基于一组有效条件创建任务。');
+  const codes=[...new Set(baselineCodes.filter(c=>typeof c==='string'&&c.trim()))].sort();
+  const task={name:cleanName,market,snapshot,trigger,savedAt:new Date().toISOString(),rules:rules.map(({metric,op,value})=>({metric,op,value})),baselineCodes:codes,baselineCount:codes.length};
+  storage.setItem(monitorPrefix+id,JSON.stringify(task));
+  return {...task,key:monitorPrefix+id};
+}
+export function removeMonitor(storage,key) {
+  if(typeof key!=='string'||!key.startsWith(monitorPrefix))return false;
+  storage.removeItem(key);
+  return true;
+}
+export function checkMonitor(task,stocks,currentSnapshot) {
+  const evaluated=screen(stocks,task.rules);
+  const byCode=new Map(evaluated.map(r=>[r.stock.code,r]));
+  const passRows=evaluated.filter(r=>r.state==='pass');
+  const baselineSet=new Set(task.baselineCodes);
+  const passSet=new Set(passRows.map(r=>r.stock.code));
+  const entered=passRows.filter(r=>!baselineSet.has(r.stock.code)).map(r=>({code:r.stock.code,name:r.stock.name}));
+  const exited=task.baselineCodes.filter(code=>!passSet.has(code)).map(code=>{
+    const row=byCode.get(code);
+    return {code,name:row?.stock?.name??code,state:row?.state??'missing'};
+  });
+  const unchangedCount=passRows.length-entered.length;
+  const triggered=task.trigger==='entered'?entered.length>0:task.trigger==='exited'?exited.length>0:(entered.length>0||exited.length>0);
+  return {currentSnapshot,snapshotChanged:currentSnapshot!==task.snapshot,baselineCount:task.baselineCodes.length,currentCount:passRows.length,unchangedCount,entered,exited,triggered};
+}
+
+const csvStates={pass:'符合',fail:'未通过',unknown:'缺数据'};
+function csvCell(value) {
+  let text=String(value??'');
+  if(/^[=+\-@\t\r]/.test(text)&&!Number.isFinite(Number(text)))text="'"+text;
+  return /[",\r\n]/.test(text)?'"'+text.replaceAll('"','""')+'"':text;
+}
+function csvNum(value) {
+  return Number.isFinite(value)?value.toFixed(2):'';
+}
+function csvChecks(checks) {
+  if(!Array.isArray(checks)||!checks.length)return '';
+  return checks.map(c=>{
+    const label=c.metric==='industry'?(c.op==='eq'?'保留':'排除')+(industries[c.value]??c.value):(metrics[c.metric]?.short??c.metric)+(operators[c.op]?.symbol??c.op)+c.value+(metrics[c.metric]?.unit??'');
+    return (csvStates[c.state]??c.state)+':'+label;
+  }).join('；');
+}
+export function buildCsv(rows,{market='tw',asOf='',researchAsOf=''}={}) {
+  const isCN=market==='cn';
+  const header=isCN
+    ?['代码','交易所','股票名称','行情日期','筛选结论','收盘价(CNY)','当日涨跌幅(%)','20日涨跌幅(%)','20日年化波动率(%)','逐项核验']
+    :['代码','股票名称','交易所行业','行情日期','研究快照','筛选结论','收盘价(TWD)','市盈率(倍)','20日年化波动率(%)','单月营收同比(%)','基本每股盈余(TWD)','市净率(倍)','历史股息率(%)','20日涨跌幅(%)','逐项核验'];
+  const lines=[header];
+  for(const r of rows){
+    const s=r.stock;
+    const verdict=csvStates[r.state]??r.state;
+    lines.push(isCN
+      ?[s.code,s.exchange??'',s.name??'',asOf,verdict,csvNum(s.close),csvNum(s.dayReturn),csvNum(s.periodReturn),csvNum(s.vol),csvChecks(r.checks)]
+      :[s.code,s.name??'',industries[s.industry]??'',asOf,researchAsOf||asOf,verdict,csvNum(s.close),csvNum(s.pe),csvNum(s.vol),csvNum(s.growth),csvNum(s.eps),csvNum(s.pb),csvNum(s.divYield),csvNum(s.periodReturn),csvChecks(r.checks)]);
+  }
+  return '\uFEFF'+lines.map(cols=>cols.map(csvCell).join(',')).join('\r\n')+'\r\n';
 }

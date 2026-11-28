@@ -76,7 +76,7 @@
 #message .clarification{padding:6px 0 0;background:transparent;border:0;line-height:1.55}
 .clarification button{display:block;text-align:left;width:100%;margin:5px 0;padding:6px 9px}
 
-.result-actions{display:flex;gap:12px;align-items:center}
+.result-actions{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap}
 #summary,.tabs button,.table-foot{font-size:12px}
 #summary{margin-top:4px}
 #continueRule{font-size:12px;padding:3px 0}
@@ -126,14 +126,19 @@
 .dot-out{background:#9aa8be;opacity:.55}
 .dash-line{display:inline-block;width:14px;border-top:2px dashed #1748bc}
 
-dialog{color:var(--ink);border-radius:8px;box-shadow:0 18px 48px rgba(15,23,42,.18)}
+dialog{width:min(760px,calc(100% - 24px));color:var(--ink);border-radius:8px;box-shadow:0 18px 48px rgba(15,23,42,.18)}
 dialog::backdrop{background:rgba(15,23,42,.42)}
 .evidence{border-left:3px solid var(--accent);background:var(--accent-bg)}
 .evidence.fail,.evidence.unknown{border-left-color:#b45309;background:#fff8eb}
 .saved strong{font-size:15px;color:var(--ink)}
-.saved-actions{display:flex;align-items:center;gap:14px;margin-top:8px}
+.saved-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.badge-inline{background:#edf3ff;color:var(--accent);border:1px solid #c5d2ea;border-radius:3px;padding:1px 6px;font-size:11.5px;font-weight:500}
+.saved-actions{display:flex;align-items:center;gap:14px;margin-top:8px;flex-wrap:wrap}
 .saved-actions button{margin-top:0}
-#strategyName{border-color:#bcc4cf;border-radius:4px}
+.monitor-check:not(:empty){margin-top:8px;padding:8px 11px;border-left:3px solid var(--accent);background:var(--accent-bg);border-radius:4px;font-size:13px;line-height:1.55}
+.monitor-check[data-triggered=true]{border-left-color:#d97706;background:#fff8eb;color:#78350f}
+#strategyName,#monitorName,#monitorTrigger{width:100%;border:1px solid #bcc4cf;border-radius:4px;padding:8px 10px;margin:6px 0 10px;background:#fff;color:var(--ink)}
+#monitorError{color:#875021}
 
 .axis,.table-foot,.scope,.plot-footer{font-variant-numeric:tabular-nums}
 footer{border-top:1px solid var(--line);padding:12px 0;color:var(--muted)}

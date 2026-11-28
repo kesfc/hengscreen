@@ -41,16 +41,21 @@ export function parseAShare(text,applied=[]){
   const p=parseFollowUp(query,applied,'CNY')??parseIntent(query,undefined,undefined,'CNY');
   const adaptMessage=m=>m
     .replace('可检查的估值或波动条件','可检查的价格、涨跌幅或波动条件')
+    .replace('无法用交易所行业完整核验','当前 A 股行情归档不含行业分类字段，无法核验')
+    .replace('请分别写明行业和指标；银行、消费、新能源等细分或主题范围需有对应数据。','请移除行业或主题限制，改用价格、涨跌幅或波动率条件。')
     .replace('可写营收同比、每股盈余、历史涨跌、估值、股息率或行业，并说明方向。','当前 A 股档案可写收盘价、当日涨跌幅、20 日涨跌幅或波动率，并说明方向。')
     .replace('请描述市盈率、历史波动或营收同比的筛选条件。','请描述收盘价、当日涨跌幅、20 日涨跌幅或波动率的筛选条件。');
   if(p.status==='blocked')return {...p,messages:p.messages.map(adaptMessage)};
   const missing=p.conditions.filter(c=>!aMetrics.includes(c.metric));
   const filtered=p.conditions.filter(c=>aMetrics.includes(c.metric));
   const messages=p.messages.map(adaptMessage);
+  const unavailableSort=p.order&&!aMetrics.includes(p.order.metric);
+  if(unavailableSort)messages.push('A 股档案没有'+metrics[p.order.metric].short+'排序字段。');
+
   if(missing.length||p.proposal)messages.push('这份 A 股行情归档缺少'+[...new Set([...missing.map(c=>metrics[c.metric].short),...(p.proposal?['财务披露']:[])])].join('、')+'字段。');
   const choices=(p.choices??[]).map(q=>({...q,options:q.options.filter(([,m])=>aMetrics.includes(m))})).filter(q=>q.options.length);
   const droppedChoices=(p.choices?.length??0)>choices.length;
   if(droppedChoices)messages.push('这项要求需要财报或估值证据。可改查收盘价、历史涨跌或波动率。');
   const canReviewFinancials=(missing.length>0||!!p.proposal||droppedChoices)&&!/(?:[AB]\s*股|沪|深|京|台股|港股|美股|\d{6})/i.test(text)&&p.messages.length===0;
-  return {...p,canReviewFinancials,conditions:filtered,proposal:null,choices,messages,status:missing.length||p.proposal||p.choices?.length?'clarify':p.status};
+  return {...p,order:unavailableSort?null:p.order,canReviewFinancials,conditions:filtered,proposal:null,choices,messages,status:unavailableSort||missing.length||p.proposal||p.choices?.length?'clarify':p.status};
 }
