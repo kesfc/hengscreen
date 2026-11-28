@@ -232,8 +232,40 @@ try{
     await enter(q);await el('modal').waitFor();assert.match(await el('modalBody').innerText(),/22\.19/);
     await el('close').click();
   }
+  await enter('半导体或光电，排除半导体');
+  assert.ok(await el('run').isDisabled());
+  assert.equal((await el('message').innerText()).split('同一行业不能同时保留和排除').length-1,1);
+  await enter('赚钱能力不错、分红还行');
+  assert.match(await el('message').innerText(),/待确认（1\/2）/);
+  await el('message').getByRole('button',{name:/已披露基本每股盈余/}).click();
+  assert.match(await el('message').innerText(),/待确认（2\/2）.*分红还行/);
+  assert.ok(await el('run').isDisabled());
+  await el('message').getByRole('button').first().click();
+  assert.ok(await el('run').isEnabled());
+  await enter('最近别暴涨过的稳健标的');
+  assert.match(await el('message').innerText(),/待确认（1\/2）.*期末累计涨幅/);
+  await el('message').getByRole('button',{name:'20 日累计涨幅 ≤ 10%'}).click();
+  assert.ok(await el('run').isDisabled());
+  await el('message').getByRole('button',{name:'年化波动率 ≤ 20%'}).click();
+  await el('run').click();
+  assert.match(await el('summary').innerText(),/20 日涨跌幅 ≤ 10%.*波动率 ≤ 20%/);
+  const steadyCodes=snap.stocks.filter(stock=>{
+    const prices=stock.closes.map(point=>point.close);
+    if(prices.length!==21||prices.some(price=>!(price>0)))return false;
+    const returns=prices.slice(1).map((price,i)=>price/prices[i]-1);
+    const mean=returns.reduce((sum,x)=>sum+x,0)/returns.length;
+    const variance=returns.reduce((sum,x)=>sum+(x-mean)**2,0)/(returns.length-1);
+    return Math.sqrt(252*variance)*100<=20&&prices.at(-1)*100<=prices[0]*110;
+  }).map(s=>s.code);
+  const steadyDownload=p.waitForEvent('download');await el('exportCsv').click();
+  const steadyCsv=await readFile(await (await steadyDownload).path(),'utf8');
+  assert.deepEqual(steadyCsv.trim().split(/\r?\n/).slice(1).map(line=>line.split(',')[0]).sort(),steadyCodes.sort());
   await el('marketCN').click();await el('workspace').waitFor();await enter('收盘价严格小于10元');
   await el('run').click();assert.equal(await p.locator('[data-tab=pass]').innerText(),'入选 1930');
+  await enter('帮我看看贵州茅台现在估值贵不贵，符不符合稳健选股条件？');
+  await el('modal').waitFor();
+  assert.match(await el('modalBody').innerText(),/2026-08-14.*不含估值.*稳健.*指标和阈值/);
+  await el('close').click();assert.ok(await el('run').isDisabled());
   await verifyDraftEdits(p,snap.stocks);
   assert.deepEqual(errors,[]);console.log('PASS: 466 codes in independent PE order, CSV, monitor create/reload/check/delete, four-stock comparison, decimal units, follow-up, single-stock details, strict boundary, missing-policy branches, saved strategy and monitor preferences, legacy records, restored text reparse (384/367/892), and full-pool sorts.');
 }finally{await browser.close();}

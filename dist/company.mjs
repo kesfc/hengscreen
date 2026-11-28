@@ -25,9 +25,13 @@ export function companyQuestion(text,stocks,currency='TWD') {
   const question=rawQuestion.replace(/是否|是不是/,'');
   if(!question)return {stock,rules:[],hasRelative};
   const strippedRel=question.replace(/^(?:现在|目前|当前|最近|近期)(?:的)?/,'');
-  if(/^(?:怎么样|如何|好不好|行不行|情况(?:怎么样|如何)?|基本情况|概况|行情(?:怎么样|如何)?|表现(?:怎么样|如何)?|(?:的)?(?:估值|市盈率|本益比|市净率|股息率|收盘价|价格|股价|业绩|基本面|分红|波动率?)(?:贵不贵|高不高|低不低|稳不稳|好不好|怎么样|如何|合理不合理|合理|便宜不便宜|便宜|贵))$/.test(strippedRel)){
+  const parts=strippedRel.split(/[，,；;。？?]/).map(part=>part.trim()).filter(Boolean);
+  const stabilityQuestion=/^(?:也|还|再)?(?:看看|看下)?(?:符不符合|是否符合|符合|算不算|是否算)(?:我说的)?稳健(?:型)?(?:选股)?(?:的)?(?:条件|标准|要求|标的)?$/;
+  const needsStabilityCriteria=parts.length===2&&stabilityQuestion.test(parts[1]);
+  const overview=needsStabilityCriteria?parts[0]:strippedRel;
+  if(/^(?:怎么样|如何|好不好|行不行|情况(?:怎么样|如何)?|基本情况|概况|行情(?:怎么样|如何)?|表现(?:怎么样|如何)?|(?:的)?(?:估值|市盈率|本益比|市净率|股息率|收盘价|价格|股价|业绩|基本面|分红|波动率?)(?:贵不贵|高不高|低不低|稳不稳|好不好|怎么样|如何|合理不合理|合理|便宜不便宜|便宜|贵))$/.test(overview)){
     const asksMissingValuation=currency==='CNY'&&/市盈率|估值|本益比|市净率|股息率|营收|每股收益|每股盈余|EPS|业绩|基本面|分红/i.test(strippedRel);
-    return {stock,rules:[],hasRelative,generalInquiry:true,asksMissingValuation};
+    return {stock,rules:[],hasRelative,generalInquiry:true,asksMissingValuation,needsStabilityCriteria};
   }
   if(/^(?:当日涨跌幅|股息率|市净率|基本每股盈余|每股收益|EPS|20日涨跌幅|营收同比|单月营收同比|市盈率|本益比|近20日年化波动率|年化波动率|波动率|收盘价)(?:是多少|多少|如何)?$/.test(strippedRel)) return {stock,rules:[],hasRelative};
   if(/^(收盘价|当日涨跌幅|股息率|市净率|基本每股盈余|每股收益|EPS|20日涨跌幅|营收同比|单月营收同比|市盈率|本益比|年化波动率|波动率)/.test(question)) {
