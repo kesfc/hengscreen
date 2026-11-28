@@ -89,6 +89,8 @@ test('口语20日涨跌、区间动量澄清与未覆盖消费股等主题拆分
 });
 
 test('排序与过滤分开表达，百分数澄清前不执行',()=>{
+ const ignore=parseIntent('不需要考虑市盈率，只要收盘价低于30元');
+ assert.equal(ignore.status,'ready');assert.deepEqual(ignore.conditions.map(c=>c.metric),['close']);
  const a=parseIntent('收盘价低于30元，同时市盈率从低到高排列');
  assert.equal(a.status,'ready');assert.deepEqual(a.order,{metric:'pe',dir:-1});
  assert.deepEqual(a.conditions.map(c=>[c.metric,c.op,c.value]),[['close','lt',30]]);
