@@ -369,6 +369,14 @@ export function parseIntent(text, defaults = {pe:25, vol:30}, classifier = class
       previousMetric=null;continue;
     }
     const cleanEvidence=evidence.replace(requestLead,'').replace(/(?:的(?:股票|公司|标的|票)|的)$/,'');
+    const cappedRise=evidence.replace(requestLead,'').match(/^((?:最近|近期|近来)?(?:别|不要|排除)(?:有过)?(?:暴涨|大涨)(?:过)?)(?:的)?(稳健|低波动)(?:型)?(?:标的|股票|公司)?$/);
+    if(cappedRise){
+      choices.push(
+        {evidence:cappedRise[1],prompt:'“暴涨过”可能指某一天，也可能指整段累计涨幅。这里可按最近 20 个交易日的期末累计涨幅设上限。接受这一口径时请选择阈值；若关心期间单日大涨，请改写条件。',options:[['20 日累计涨幅 ≤ 10%','periodReturn','lte',10],['20 日累计涨幅 ≤ 20%','periodReturn','lte',20]]},
+        {evidence:cappedRise[2],prompt:'用过去 20 个交易日的年化波动率衡量稳健程度吗？请选择上限，随后可调整。',options:[['年化波动率 ≤ 20%','vol','lte',20],['年化波动率 ≤ 30%','vol','lte',30]]}
+      );
+      previousMetric=null;continue;
+    }
     if(/^(?:性价比高|抗跌(?:一点|一些)?|盈利能力(?:强|不错|好)|赚钱能力(?:强|不错|好)|盈利不错|业绩(?:好|不错)|基本面好|好股票)$/.test(cleanEvidence)){
       const menu=/盈利|赚钱|业绩|基本面/.test(cleanEvidence)?{prompt:'你想核验财报盈利，还是核验收入增长？单期指标不足以比较长期盈利能力。',options:[['已披露基本每股盈余 > 0 元','eps','gt',0],['单月营收同比 > 0%','growth','gt',0]]}:
         cleanEvidence.includes('抗跌')?{prompt:'你想看过去价格波动小，还是看这段期间收盘价没有下跌？',options:[['20 日年化波动率 ≤ 30%','vol','lte',30],['20 日价格涨跌幅 ≥ 0%','periodReturn','gte',0]]}:

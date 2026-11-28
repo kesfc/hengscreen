@@ -173,7 +173,8 @@ function syncRun() {
     ?draft.filter(c=>metrics[c.metric].unit==='元'&&!(c.source==='confirmed'&&c.metric==='eps'&&c.value===0)): [];
   const hasPending=hardBlocked||pendingQuestions()||otherIssues;
   $('run').disabled = hasPending || blocking || changed || !!err || transferredMoney.length>0;
-  const msg = changed ? '正在理解新输入。已执行的结果保留在右侧。' : (blocking ? [pendingMessage,draft.length && err].filter(Boolean).join(' ') : err || pendingMessage);
+  const validationNotice=draft.length&&err&&!pendingMessage.includes(err)?err:'';
+  const msg = changed ? '正在理解新输入。已执行的结果保留在右侧。' : (blocking ? [pendingMessage,validationNotice].filter(Boolean).join(' ') : err || pendingMessage);
   $('message').textContent = msg+(order&&!changed?' 排序：'+orderLabel(order)+'。':'');
   $('message').dataset.kind = (changed || hasPending || blocking || err || transferredMoney.length) ? 'warn' : '';
   if(transferredMoney.length&&!changed){
@@ -195,7 +196,7 @@ function syncRun() {
   }
   if(choiceQueue.length&&!changed&&!profitQuestion){
     const question=choiceQueue[0], box=document.createElement('div');box.className='clarification';
-    box.textContent='“'+question.evidence+'”：'+question.prompt;
+    box.textContent=(question.progress?question.progress+' · ':'')+'“'+question.evidence+'”：'+question.prompt;
     for(const [label,metric,op,value] of question.options){
       const b=document.createElement('button');b.className='outline';b.textContent=label;
       b.onclick=()=>{draft.push({metric,op,value,source:'confirmed',evidence:question.evidence});choiceQueue.shift();
@@ -431,7 +432,7 @@ function parse() {
     }
   }
   if(!isCN&&p.conditions.some(c=>!allowed.includes(c.metric))){p.conditions=p.conditions.filter(c=>allowed.includes(c.metric));p.status='clarify';p.messages.push('台股归档缺少对应行情字段。');}
-  choiceQueue=[...(p.choices??[])];
+  choiceQueue=(p.choices??[]).map((q,i,all)=>({...q,progress:all.length>1?'待确认（'+(i+1)+'/'+all.length+'）':''}));
   ambiguousFollowUp=p.ambiguousFollowUp?{...p.ambiguousFollowUp,priorRetention}:null;
   profitQuestion=!!p.profitQuestion; growthProposal=p.proposal??null;
   const nonInteractiveMsgs=p.status==='ready'?[]:(p.messages??[]).filter(m=>!m.includes('三态口径下存在冲突')&&!m.includes('请确认是在原策略上修改'));
@@ -441,11 +442,14 @@ function parse() {
   if(single){
     offerFinancialMarket=false;draft=[];growthProposal=null;ambiguousFollowUp=null;choiceQueue=[];profitQuestion=false;otherIssues=false;otherIssueText='';hardBlocked=true;
     if(!single.error && single.generalInquiry){
-      const notice=single.asksMissingValuation
+      const snapshotNotice=single.asksMissingValuation
         ?'当前页面为 '+data.asOf+' 固定历史快照（非实时行情），且 A 股行情归档不含估值或财报字段；已为您展示 '+single.stock.name+' 该日归档行情，不作估值高低或买卖判断。'
         :single.hasRelative
           ?'当前页面为 '+data.asOf+' 固定历史快照（非实时行情）；已为您展示 '+single.stock.name+' 归档原始数据，不提供买卖建议。'
           :'已按 '+data.asOf+' 固定历史快照展示 '+single.stock.name+' 的原始数据，仅供客观核对，不提供买卖建议。';
+      const notice=single.needsStabilityCriteria
+        ?snapshotNotice+' “稳健”还需要指标和阈值。可以问“'+single.stock.name+'的年化波动率是否低于30%”。'
+        :snapshotNotice;
       pendingMessage=notice;
       refreshBlocking();renderCards();
       showEvidence(screen([single.stock],[])[0], notice);
