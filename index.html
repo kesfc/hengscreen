@@ -7,7 +7,7 @@
 <div id="workspace" hidden><aside class="filters"><section class="intent"><div class="section-head"><h2><label for="query">筛选条件</label></h2><button class="link" id="example">试试「经营改善」</button></div>
 <div class="market-switch" aria-label="筛选市场"><a id="marketCN" href="?market=cn"><strong>A 股</strong><span>行情 5,384</span></a><a id="marketTW" href="?market=tw"><strong>台股</strong><span>估值财报 1,098</span></a></div>
 <textarea id="query" rows="2" maxlength="300" placeholder="例如：经营改善，估值合理，走势相对稳定">估值低一些，走势稳一点</textarea>
-<div class="intent-actions"><small id="parseState" role="status"></small><button id="parse" class="link">解析意图</button></div></section>
+<div class="intent-actions"><small id="parseState" role="status"></small><span class="intent-btns"><button id="reset" class="link muted-link" type="button">清空重置</button><button id="parse" class="link" type="button">解析意图</button></span></div></section>
 <section class="rules"><h3>条件草案</h3><div id="message" role="status"></div><div id="cards"></div><button class="link" id="addRule">＋ 添加条件</button><div class="run-dock"><div id="preview" aria-live="polite"></div><button class="primary" id="run">执行筛选</button></div></section>
 <section class="scope"><h3>数据范围</h3><span id="poolTag"></span><p id="scopeDates">行情截至 2026-11-27<br>财报汇总表出表于 2026-11-28</p></section></aside>
 <div class="analysis"><section class="results"><div class="section-head"><h2 id="resultTitle">股票池</h2><div class="result-actions"><button id="save" class="link" hidden>保存策略</button><button id="monitor" class="link" hidden>转为监控</button><button id="exportCsv" class="link" hidden>导出 CSV</button><button id="compare" class="outline" disabled>并排比较（0/4）</button></div></div>

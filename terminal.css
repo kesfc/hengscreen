@@ -29,6 +29,9 @@
 
 .intent textarea{margin-top:10px;border:1px solid #aeb8c9;border-radius:4px;background:#fff;color:var(--ink);padding:8px 10px;min-height:52px;font-size:14px;line-height:1.45}
 .intent-actions{margin:4px 0 10px}
+.intent-btns{display:inline-flex;align-items:center;gap:12px}
+.muted-link{color:var(--muted)}
+.muted-link:hover{color:var(--ink)}
 .intent-actions small,.scope p,.axis,.quote small,.inspector h2 small{color:var(--muted)}
 .intent-actions small{font-size:12px}
 

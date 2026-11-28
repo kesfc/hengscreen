@@ -119,13 +119,26 @@ function csvCell(value) {
   if(/^[=+\-@\t\r]/.test(text)&&!Number.isFinite(Number(text)))text="'"+text;
   return /[",\r\n]/.test(text)?'"'+text.replaceAll('"','""')+'"':text;
 }
-function csvNum(value) {
-  return Number.isFinite(value)?value.toFixed(2):'';
+function csvNum(value, metric = '', checks = null) {
+  if(!Number.isFinite(value))return '';
+  const base=value.toFixed(2);
+  if(!metric||!Array.isArray(checks)||!checks.length)return base;
+  const relevant=checks.filter(c=>c.metric===metric&&!c.missing&&Number.isFinite(c.value)&&Object.hasOwn(operators,c.op));
+  if(!relevant.length)return base;
+  const agrees=n=>relevant.every(c=>operators[c.op].test(n,c.value)===(c.state==='pass'));
+  if(agrees(Number(base)))return base;
+  for(let digits=3;digits<=8;digits++){
+    const display=value.toFixed(digits);
+    if(agrees(Number(display)))return display;
+  }
+  return String(value);
 }
 function csvChecks(checks) {
   if(!Array.isArray(checks)||!checks.length)return '';
   return checks.map(c=>{
-    const label=c.metric==='industry'?(c.op==='eq'?'保留':'排除')+(industries[c.value]??c.value):(metrics[c.metric]?.short??c.metric)+(operators[c.op]?.symbol??c.op)+c.value+(metrics[c.metric]?.unit??'');
+    const label=c.metric==='industry'
+      ?(c.unionValues?.length>1?'保留'+(industries[c.value]??c.value)+'(多行业并集)':(c.op==='eq'?'保留':'排除')+(industries[c.value]??c.value))
+      :(metrics[c.metric]?.short??c.metric)+(operators[c.op]?.symbol??c.op)+c.value+(metrics[c.metric]?.unit??'');
     return (csvStates[c.state]??c.state)+':'+label+(c.allowMissing&&c.missing?'(缺数放行)':'');
   }).join('；');
 }
@@ -139,8 +152,8 @@ export function buildCsv(rows,{market='tw',asOf='',researchAsOf=''}={}) {
     const s=r.stock;
     const verdict=csvStates[r.state]??r.state;
     lines.push(isCN
-      ?[s.code,s.exchange??'',s.name??'',asOf,verdict,csvNum(s.close),csvNum(s.dayReturn),csvNum(s.periodReturn),csvNum(s.vol),csvChecks(r.checks)]
-      :[s.code,s.name??'',industries[s.industry]??'',asOf,researchAsOf||asOf,verdict,csvNum(s.close),csvNum(s.pe),csvNum(s.vol),csvNum(s.growth),csvNum(s.eps),csvNum(s.pb),csvNum(s.divYield),csvNum(s.periodReturn),csvChecks(r.checks)]);
+      ?[s.code,s.exchange??'',s.name??'',asOf,verdict,csvNum(s.close,'close',r.checks),csvNum(s.dayReturn,'dayReturn',r.checks),csvNum(s.periodReturn,'periodReturn',r.checks),csvNum(s.vol,'vol',r.checks),csvChecks(r.checks)]
+      :[s.code,s.name??'',industries[s.industry]??'',asOf,researchAsOf||asOf,verdict,csvNum(s.close,'close',r.checks),csvNum(s.pe,'pe',r.checks),csvNum(s.vol,'vol',r.checks),csvNum(s.growth,'growth',r.checks),csvNum(s.eps,'eps',r.checks),csvNum(s.pb,'pb',r.checks),csvNum(s.divYield,'divYield',r.checks),csvNum(s.periodReturn,'periodReturn',r.checks),csvChecks(r.checks)]);
   }
   return '\uFEFF'+lines.map(cols=>cols.map(csvCell).join(',')).join('\r\n')+'\r\n';
 }

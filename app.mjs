@@ -53,7 +53,7 @@ if(!isCN){
 }
 const stateText = {pass:'符合',fail:'未通过',unknown:'缺数据'};
 let fuyaoAvailable=false;
-let data, draft = [], applied = [], pendingMessage = '', parsedText = '', blocking = false, hardBlocked = false, needsAcknowledgment = false, hasRun = false;
+let data, draft = [], applied = [], pendingMessage = '', parsedText = '', blocking = false, hardBlocked = false, preservedAfterFailedFollowUp = false, needsAcknowledgment = false, hasRun = false;
 let results = [], currentList = [], delta = [], tab = 'all', exampleIndex = 0, compareCodes = [], previousLabel = '';
 let page=0, focusedCode='', choiceQueue=[], ambiguousFollowUp=null, profitQuestion=false, parseTimer, exportTimer, composing=false;
 const pageSize=10, maxCompare=4;
@@ -97,7 +97,10 @@ function evidenceValue(c) {
   return String(c.actual);
 }
 function checkLine(c) {
-  if(c.metric==='industry'&&Number.isFinite(c.actual))return '实际行业 '+industries[c.actual]+'，条件为'+describe(c);
+  if(c.metric==='industry'&&Number.isFinite(c.actual)){
+    if(c.unionValues?.length>1)return '实际行业 '+industries[c.actual]+'，保留行业范围：'+c.unionValues.map(v=>industries[v]).join(' / ');
+    return '实际行业 '+industries[c.actual]+'，条件为'+describe(c);
+  }
   if(c.allowMissing&&c.missing)return metrics[c.metric].short+'缺少有效数据（已按所选口径放行）';
   return c.state === 'unknown' ? metrics[c.metric].short + '缺少有效数据' : metrics[c.metric].short + ' ' + evidenceValue(c) + metrics[c.metric].unit + '，条件 ' + operators[c.op].symbol + ' ' + c.value + metrics[c.metric].unit;
 }
@@ -378,7 +381,10 @@ function drawPreview() {
   }
 }
 function referenceControls(c,i) {
-  if(c.metric==='industry')return '<div data-coverage="'+i+'"></div>';
+  if(c.metric==='industry'){
+    const multi=c.op==='eq'&&draft.filter(r=>r.metric==='industry'&&r.op==='eq').length>1;
+    return '<div data-coverage="'+i+'"></div>'+(multi?'<div class="reference"><p>多个「等于」行业条件按并集（满足其一）筛选。</p></div>':'');
+  }
   const info=metricContext(data.stocks,c);
   const options=info.ranks.filter(r=>r.displayValue!==null).map(r=>'<button class="rank" data-rank="'+i+'" data-value="'+r.displayValue+'">'+(r.percent===50?'中位数':'P'+r.percent)+' '+r.displayValue+metrics[c.metric].unit+'</button>').join('');
   return '<div class="reference"><div data-coverage="'+i+'"></div><details><summary>用样本分位数选阈值</summary><p>'+(c.source==='suggested'?'当前数值是演示起点。':'')+'按有效样本从低到高排列，取相应位置的观察值，四舍五入到两位。点选替换阈值。</p><div class="rank-list">'+options+'</div></details></div>';
@@ -395,6 +401,7 @@ function parse() {
   const p=isCN?parseAShare(parsedText,hasRun?applied:[]):parseFollowUp(parsedText,hasRun?applied:[]) ?? parseIntent(parsedText);
   allowFullPool=false;
   hardBlocked=false;
+  preservedAfterFailedFollowUp=false;
   draftOrder=p.order ?? (p.keepOrder ? (p.ignored?.includes(sortKey) ? null : 'keep') : null);
   // Follow-up edits carry the missing-data preference even when it had no filter card.
   const priorRetention=appliedRetainMissing.filter(m=>!p.ignored?.includes(m));
@@ -433,14 +440,38 @@ function parse() {
   const single=p.status==='blocked'?null:companyQuestion(parsedText,data.stocks,currency);
   if(single){
     offerFinancialMarket=false;draft=[];growthProposal=null;ambiguousFollowUp=null;choiceQueue=[];profitQuestion=false;otherIssues=false;otherIssueText='';hardBlocked=true;
-    pendingMessage=single.error||'已按当前快照核对 '+single.stock.name+'。研究股票池时，请输入筛选条件。';
-    refreshBlocking();renderCards();
+    if(!single.error && single.generalInquiry){
+      const notice=single.asksMissingValuation
+        ?'当前页面为 '+data.asOf+' 固定历史快照（非实时行情），且 A 股行情归档不含估值或财报字段；已为您展示 '+single.stock.name+' 该日归档行情，不作估值高低或买卖判断。'
+        :single.hasRelative
+          ?'当前页面为 '+data.asOf+' 固定历史快照（非实时行情）；已为您展示 '+single.stock.name+' 归档原始数据，不提供买卖建议。'
+          :'已按 '+data.asOf+' 固定历史快照展示 '+single.stock.name+' 的原始数据，仅供客观核对，不提供买卖建议。';
+      pendingMessage=notice;
+      refreshBlocking();renderCards();
+      showEvidence(screen([single.stock],[])[0], notice);
+      return;
+    }
     const missingNamed=isCN&&/市盈率|估值|市净率|股息率|营收|每股收益|每股盈余|EPS/i.test(parsedText);
+    pendingMessage=single.error||('已按 '+data.asOf+' 固定历史快照核对 '+single.stock.name+(single.hasRelative?'（非实时行情）':'')+'。研究股票池时，请输入筛选条件。');
+    refreshBlocking();renderCards();
     if(!single.error && !missingNamed && single.rules.every(c=>allowed.includes(c.metric)))showEvidence(screen([single.stock],single.rules)[0]);
     else if(!single.error){pendingMessage='这个市场没有题述字段，不能据此核验个股。';renderCards();}
     return;
   }
   if(confirmedProfitHandoff?.query!==parsedText)confirmedProfitHandoff=null;
+  if(p.preserveDraft && hasRun && applied.length){
+    draft=applied.map(c=>({...c}));
+    draftOrder='keep';
+    draftRetainMissing=[...appliedRetainMissing];
+    preservedAfterFailedFollowUp=true;
+    hardBlocked=true;
+    otherIssues=false;
+    otherIssueText='';
+    pendingMessage=(p.messages||[]).join(' ')+'（已保留下方当前条件卡，可改写追问或直接修改条件卡。）';
+    refreshBlocking();
+    renderCards();
+    return;
+  }
   draft=p.conditions.map(c=>confirmedProfitHandoff&&c.metric==='eps'&&c.evidence==='基本每股盈余大于0元'
     ? {...c,source:'confirmed',evidence:'原句「'+confirmedProfitHandoff.original+'」，已选择台股公司盈利口径'}
     : {...c});
@@ -456,11 +487,27 @@ function parse() {
   refreshBlocking();
   renderCards();
 }
+function clearPreservedBlock() {
+  if(!preservedAfterFailedFollowUp)return;
+  preservedAfterFailedFollowUp=false;hardBlocked=false;otherIssues=false;otherIssueText='';
+}
 function modified() {
-  if(!blocking) pendingMessage='条件已修改，执行筛选后更新结果。';
+  clearPreservedBlock();
+  refreshBlocking('条件已修改，执行筛选后更新结果。');
   syncRun();
 }
 $('parse').onclick=parse;
+$('reset').onclick=()=>{
+  clearTimeout(parseTimer);if(!data)return;
+  $('query').value='';parsedText='';$('parseState').textContent='已清空';
+  draft=[];applied=[];hasRun=false;results=screen(data.stocks,[]);delta=[];previousLabel='';compareCodes=[];
+  tab='all';page=0;sortKey='';sortDir=0;draftOrder=null;allowFullPool=false;draftRetainMissing=[];appliedRetainMissing=[];
+  choiceQueue=[];ambiguousFollowUp=null;profitQuestion=false;growthProposal=null;offerFinancialMarket=false;companyProfitQuery='';
+  otherIssues=false;otherIssueText='';hardBlocked=false;preservedAfterFailedFollowUp=false;
+  transferredQuery=null;confirmedProfitHandoff=null;currencyAccepted=false;$('stockSearch').value='';
+  pendingMessage=isCN?'已清空条件与结果。请输入收盘价、涨跌幅或波动率条件，或点击下方「＋ 添加条件」。':'已清空条件与结果。请输入市盈率、波动率、营收同比或行业条件，或点击下方「＋ 添加条件」。';
+  refreshBlocking();renderCards();renderResults();drawPlot();$('query').focus();
+};
 $('example').onclick=()=>{exampleIndex=(exampleIndex+1)%examples.length;$('example').textContent=!isCN&&exampleIndex===0?'试试「经营改善」':'换个示例 ⟳';$('query').value=examples[exampleIndex];parse();};
 function scheduleParse() {
   clearTimeout(parseTimer);
@@ -475,20 +522,23 @@ $('query').oninput=scheduleParse;
 $('query').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!composing){e.preventDefault();parse();}};
 $('addRule').onclick=()=>{
   if(draft.length>=8){pendingMessage='最多同时检查 8 个条件。';syncRun();return;}
+  clearPreservedBlock();
   allowFullPool=false;
   draft.push({metric:isCN?'vol':'pe',op:'lte',value:isCN?30:25,source:'manual'});
   refreshBlocking('条件已修改，执行筛选后更新结果。');
   renderCards();
 };
 function replaceThreshold(i,value,why) {
+  clearPreservedBlock();
   draft[i]={...draft[i],value,source:'manual',evidence:why};
-  if(!blocking)pendingMessage='条件已修改，执行筛选后更新结果。';renderCards();
+  refreshBlocking('条件已修改，执行筛选后更新结果。');renderCards();
 }
 $('cards').onclick=e=>{
   const rank=e.target.closest('[data-rank]');
   if(rank){replaceThreshold(Number(rank.dataset.rank),Number(rank.dataset.value),rank.textContent);return;}
   const b=e.target.closest('[data-remove]');
   if(b){
+    clearPreservedBlock();
     draft.splice(Number(b.dataset.remove),1);
     refreshBlocking('已删除条件，请核对草案后执行。');
     renderCards();
@@ -536,8 +586,14 @@ function renderResults() {
   $('exportCsv').hidden=!hasRun;
   $('continueRule').hidden=!hasRun||!applied.length;
   const retainedSummary=hasRun?missingNote(results,appliedRetainMissing,applied):'';
+  const formatAppliedSummary=rules=>{
+    const eqInds=[...new Set(rules.filter(c=>c.metric==='industry'&&c.op==='eq').map(c=>c.value))];
+    if(eqInds.length<=1)return rules.map(describe).join('  且  ')||'全池';
+    const parts=['行业属于（'+eqInds.map(v=>industries[v]).join(' / ')+'）',...rules.filter(c=>!(c.metric==='industry'&&c.op==='eq')).map(describe)];
+    return parts.join('  且  ');
+  };
   const poolIntro=isCN&&noCloseCount?'当前展示完整 A 股归档 '+results.length.toLocaleString('zh-CN')+' 个代码（'+(results.length-noCloseCount).toLocaleString('zh-CN')+' 只有 '+data.asOf+' 收盘行情，'+noCloseCount+' 只无收盘价已置后）。确认条件并执行后，可查看每只股票的入选或排除原因。':'当前展示完整股票池。确认条件并执行后，可查看每只股票的入选或排除原因。';
-  $('summary').textContent=hasRun?'已执行 · '+(applied.map(describe).join('  且  ')||'全池')+(sortKey?' · '+orderLabel({metric:sortKey,dir:sortDir}):'')+(retainedSummary?' · '+retainedSummary:''):poolIntro;
+  $('summary').textContent=hasRun?'已执行 · '+formatAppliedSummary(applied)+(sortKey?' · '+orderLabel({metric:sortKey,dir:sortDir}):'')+(retainedSummary?' · '+retainedSummary:''):poolIntro;
   $('diff').innerHTML=previousLabel?(delta.length?'<details class="delta"><summary>较上次新增 '+delta.filter(d=>d.kind==='added').length+' 只，移出 '+delta.filter(d=>d.kind==='removed').length+' 只</summary><small>上次条件：'+esc(previousLabel)+'</small><ul>'+delta.map(d=>'<li>'+esc(d.current.stock.name)+' · '+(d.kind==='added'?'新增，上次':'移出，本次')+'未通过的依据：'+esc((d.kind==='added'?d.past:d.current).checks.filter(c=>c.state!=='pass').map(checkLine).join('；'))+'</li>').join('')+'</ul></details>':'<div class="delta">与上次相比，入选名单无变化。</div>'):'';
   $('tabs').innerHTML=Object.entries(labels).map(([k,v])=>'<button data-tab="'+k+'" aria-pressed="'+(k===tab)+'">'+v+' '+(k==='all'?results.length:k==='nodata'?noCloseCount:results.filter(r=>r.state===k).length)+'</button>').join('');
   const term=$('stockSearch').value.trim().toLowerCase();
@@ -630,9 +686,17 @@ function revenueEvidence(stock) {
   const r=stock.revenue;
   const source=sourceLink('https://data.gov.tw/dataset/18420','数据集与授权');
   const snapshot='<a href="./data/listed-revenue.json" target="_blank" rel="noopener">查看归档字段 ↗</a>';
-  if(!r||stock.growth===null)return '<h3>月营收依据</h3><p>缺少可复算的月营收数据。</p>';
-  const money=n=>n.toLocaleString('zh-CN')+' 千新台币';
+  if(!r)return '<h3>月营收依据</h3><p>当期汇总表未收录该代码的月营收记录。</p><p>'+snapshot+' · '+source+'</p>';
+  const money=n=>Number.isFinite(n)?n.toLocaleString('zh-CN')+' 千新台币':'缺失';
   const note=r.note?'<p>公司披露备注：'+esc(r.note)+'</p>':'';
+  if(stock.growth===null){
+    const reason=Number.isFinite(r.previous)&&r.previous<0
+      ?'上年同月营业收入为负（'+money(r.previous)+'），常规同比公式分母为负且缺乏财务可比性'+(Number.isFinite(r.reported)?'（交易所原表列示 '+num(r.reported)+'%，不直接参与数值筛选）':'')+'，本工具按缺数（待核验）处理。'
+      :r.previous===0
+        ?'上年同月营业收入为 0，分母为零无法计算同比增幅，本工具按缺数（待核验）处理。'
+        :'当月或上年同月营业收入缺失，无法复算同比。';
+    return '<h3>'+esc(data.revenuePeriod)+' 月营收同比 · 按缺数处理</h3><p>'+esc(data.revenuePeriod)+' 营业收入 '+money(r.current)+'，上年同月 '+money(r.previous)+'。'+reason+'出表日期为 '+esc(data.revenueTableDate)+'。</p>'+note+'<p>'+snapshot+' · '+source+'</p>';
+  }
   return '<h3>'+esc(data.revenuePeriod)+' 营收同比 '+num(stock.growth)+'%</h3><p>'+esc(data.revenuePeriod)+' 营业收入 '+money(r.current)+'，上年同月 '+money(r.previous)+'。以两期差额除以上年同月收入计算。出表日期为 '+esc(data.revenueTableDate)+'。</p>'+note+'<p>'+snapshot+' · '+source+'</p>';
 }
 function spark(s,width,height,fallback='缺数据') {
@@ -663,12 +727,13 @@ $('rows').onclick=e=>{
 function ashareAttribution(){
   return '<p>'+data.stocks.length.toLocaleString('zh-CN')+' 只 A 股取自 5,385 个来源代码，已排除九号公司存托凭证（689009）。来源为 Li Xuebo 发布的 A 股日价格数据集 v1。行情窗口 '+esc(data.timeframe.start)+' 至 '+esc(data.asOf)+'，保留缺少收盘记录的代码。本档案的范围不等同于当前全部上市公司。</p>'+
     '<p>源字段 close 为当日收盘，previous_close 为来源提供的当日前收。20 日价格涨跌幅按期末与期初收盘价之比计算；年化波动率按 20 个相邻收盘简单收益率的样本标准差 × √252。未另行复权，拆并股与分红可能影响结果。历史表现不代表未来收益。</p>'+
-    '<p>名称按代码关联巨潮资讯公司目录，查询日 '+esc(data.namesRetrieved)+'，用于检索；未匹配时显示代码。价格数据集未提供估值或财报。</p>'+
+    '<p>名称按代码关联巨潮资讯公司目录（查询日 '+esc(data.namesRetrieved)+'，晚于行情快照日 '+esc(data.asOf)+'），用于代码检索；未匹配时显示代码。'+esc(data.asOf)+' 之后发生的更名或 ST/*ST 风险警示变化可能反映在该目录简称中，因此简称不作为 '+esc(data.asOf)+' 当日的历史 ST 状态依据。价格数据集未提供估值或财报。</p>'+
     '<p>'+sourceLink(archiveSource,'原始数据与作者')+' · '+sourceLink('https://creativecommons.org/licenses/by/4.0/','CC BY 4.0')+' · <a href="./data/ashare.json" target="_blank" rel="noopener">本次窗口与字段归档 ↗</a></p>';
 }
-function showAShareEvidence(r){
+function showAShareEvidence(r, notice=''){
   const s=r.stock;
-  openModal(s.name+' · '+s.sourceCode,'<p>行情日期 '+esc(data.asOf)+' · 人民币／股 · 原表标识 '+esc(s.sourceCode)+'</p>'+
+  const noticeHtml=notice?'<div class="evidence unknown">'+esc(notice)+'</div>':'';
+  openModal(s.name+' · '+s.sourceCode,noticeHtml+'<p>行情日期 '+esc(data.asOf)+' · 人民币／股 · 原表标识 '+esc(s.sourceCode)+'</p>'+
     '<dl><dt>收盘价 / 当日前收</dt><dd>'+num(s.close)+' / '+num(s.previousClose)+' CNY</dd><dt>当日涨跌幅</dt><dd>'+signedPercent(s.dayReturn)+'</dd><dt>20 日价格涨跌幅</dt><dd>'+signedPercent(s.periodReturn)+'</dd><dt>20 日年化波动率</dt><dd>'+percent(s.vol)+'</dd></dl>'+
     '<h3>逐项核验</h3>'+(r.checks.length?r.checks.map(c=>'<p><b>'+stateText[c.state]+'</b> · '+esc(checkLine(c))+'</p>').join(''):'<p>查看行情依据，执行筛选后可逐项核对规则。</p>')+
     seriesTable(s)+ashareAttribution()+(fuyaoAvailable?'<button id="fuyaoCheck" class="outline">从扶摇读取此股最新行情</button><p id="fuyaoResult" role="status"></p>':''));
@@ -684,10 +749,11 @@ function showAShareEvidence(r){
     finally{b.disabled=false;}
   };
 }
-function showEvidence(r){
+function showEvidence(r, notice=''){
   const s=r.stock;
-  if(isCN){showAShareEvidence(r);return;}
-  openModal(s.name+' · '+s.code,'<p>'+esc(s.sector)+' · '+esc(data.asOf)+' 收盘 · '+esc(data.market)+'</p><dl><dt>市盈率</dt><dd>'+num(s.pe)+(s.pe==null?'':' 倍')+'</dd><dt>年化波动率</dt><dd>'+num(s.vol)+(s.vol==null?'':'%')+'</dd><dt>收盘价</dt><dd>'+num(s.close)+' TWD</dd></dl><h3>已披露盈利与历史涨跌</h3><p>2026 年第三季财报汇总表的基本每股盈余：'+num(s.eps)+' 元／股。交易所原始字段「基本每股盈餘(元)」为 '+esc(s.rawEps??'缺失')+'，出表日为 2026-11-28。'+sourceLink(data.urls.eps,'滚动报表')+' · <a href="./data/listed.json" target="_blank" rel="noopener">本次归档</a></p><p>20 日价格涨跌幅 '+signedPercent(s.periodReturn)+'，起点 '+num(s.closes[0].close)+'、终点 '+num(s.close)+' 新台币。不含现金分红及费用。</p>'+revenueEvidence(s)+'<h3>逐项核验</h3>'+(r.checks.length?r.checks.map(c=>'<div class="evidence '+c.state+'"><b>'+stateText[c.state]+'</b> · '+esc(checkLine(c))+'</div>').join(''):'<p>尚未执行筛选。</p>')+'<h3>数据证据</h3><p>交易所原始本益比字段：'+esc(s.rawPe??'缺失')+'，估值参考财报年度／季为 '+esc(s.fiscalQuarter??'缺失')+'（交易所民国年）。'+(s.pe===null?'本日没有有效正本益比，无法据此判断估值。':'')+' 市净率原值 '+esc(s.rawPb??'缺失')+' 倍；历史股息率原值 '+esc(s.rawYield??'缺失')+'%，股利年度 '+esc(s.dividendYear??'缺失')+'。行业代码 '+esc(s.industry)+'（'+esc(industries[s.industry])+'）。波动率以未舍入数值比较（'+(s.vol==null?'缺失':esc(String(s.vol))+'%')+'）。</p>'+seriesTable(s)+'<p>'+[sourceLink(s.valuationUrl,'本益比原始记录'),...(s.sourceUrls||[s.sourceUrl]).map((url,i)=>sourceLink(url,'收盘记录 '+(i+1)))].join(' · ')+'</p><button class="outline" id="verifySource">向交易所核验当日估值字段</button><p id="verification" role="status"></p>');
+  if(isCN){showAShareEvidence(r, notice);return;}
+  const noticeHtml=notice?'<div class="evidence unknown">'+esc(notice)+'</div>':'';
+  openModal(s.name+' · '+s.code,noticeHtml+'<p>'+esc(s.sector)+' · '+esc(data.asOf)+' 收盘 · '+esc(data.market)+'</p><dl><dt>市盈率</dt><dd>'+num(s.pe)+(s.pe==null?'':' 倍')+'</dd><dt>年化波动率</dt><dd>'+num(s.vol)+(s.vol==null?'':'%')+'</dd><dt>收盘价</dt><dd>'+num(s.close)+' TWD</dd></dl><h3>已披露盈利与历史涨跌</h3><p>2026 年第三季财报汇总表的基本每股盈余：'+num(s.eps)+' 元／股。交易所原始字段「基本每股盈餘(元)」为 '+esc(s.rawEps??'缺失')+'，出表日为 2026-11-28。'+sourceLink(data.urls.eps,'滚动报表')+' · <a href="./data/listed.json" target="_blank" rel="noopener">本次归档</a></p><p>20 日价格涨跌幅 '+signedPercent(s.periodReturn)+'，起点 '+num(s.closes[0].close)+'、终点 '+num(s.close)+' 新台币。不含现金分红及费用。</p>'+revenueEvidence(s)+'<h3>逐项核验</h3>'+(r.checks.length?r.checks.map(c=>'<div class="evidence '+c.state+'"><b>'+stateText[c.state]+'</b> · '+esc(checkLine(c))+'</div>').join(''):'<p>尚未执行筛选。</p>')+'<h3>数据证据</h3><p>交易所原始本益比字段：'+esc(s.rawPe??'缺失')+'，估值参考财报年度／季为 '+esc(s.fiscalQuarter??'缺失')+'（交易所民国年）。'+(s.pe===null?'本日没有有效正本益比，无法据此判断估值。':'')+' 市净率原值 '+esc(s.rawPb??'缺失')+' 倍；历史股息率原值 '+esc(s.rawYield??'缺失')+'%，股利年度 '+esc(s.dividendYear??'缺失')+'。行业代码 '+esc(s.industry)+'（'+esc(industries[s.industry])+'）。波动率以未舍入数值比较（'+(s.vol==null?'缺失':esc(String(s.vol))+'%')+'）。</p>'+seriesTable(s)+'<p>'+[sourceLink(s.valuationUrl,'本益比原始记录'),...(s.sourceUrls||[s.sourceUrl]).map((url,i)=>sourceLink(url,'收盘记录 '+(i+1)))].join(' · ')+'</p><button class="outline" id="verifySource">向交易所核验当日估值字段</button><p id="verification" role="status"></p>');
   const button=$('verifySource'),status=$('verification');
   button.onclick=async()=>{
     button.disabled=true;status.textContent='正在读取 '+data.asOf+' 的交易所全市场原表…';
@@ -704,7 +770,7 @@ function savedDescription(rules, retainMissing) {
 }
 function restoreRulesToDraft({rules, name:label, snapshot, order, retainMissing}) {
   draftOrder=order&&allowed.includes(order.metric)&&[1,-1].includes(order.dir)?{metric:order.metric,dir:order.dir}:null;
-  allowFullPool=false;hardBlocked=false;otherIssues=false;otherIssueText='';
+  allowFullPool=false;hardBlocked=false;preservedAfterFailedFollowUp=false;otherIssues=false;otherIssueText='';
   draftRetainMissing=retainMissing.filter(m=>allowed.includes(m));ambiguousFollowUp=null;
   transferredQuery=null;confirmedProfitHandoff=null;currencyAccepted=false;
   draft=rules.map(c=>({...c,source:c.allowMissing?'confirmed':'manual',evidence:label}));

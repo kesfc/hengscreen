@@ -1,4 +1,4 @@
-import {industries,industryRule,mentionsIndustry,splitIndustryScope} from './industries.mjs';
+import {industries,industryRule,mentionsIndustry,splitIndustryScope,splitIndustryUnion} from './industries.mjs';
 import model from './intent-model.mjs';
 import {classify} from './intent-features.mjs';
 import {validate, metrics, operators} from './engine.mjs';
@@ -93,11 +93,20 @@ const suffixPattern = new RegExp('(' + numberPattern + ')' + unit + '\\s*(及以
 const rangePattern = new RegExp('(' + numberPattern + ')' + unit + '\\s*(?:至|到|~|–|-|—)\\s*(' + numberPattern + ')' + unit, 'i');
 
 // Only discard grammar surrounding a bound. Any remaining qualifier still needs evidence.
-const requestLead = /^(?:请)?(?:(?:我)?(?:想要|想找|想看|想选)|只要|只选|帮我找|寻找|筛选|选出|找出|挑选|挑|找|要求|希望)?\s*/;
+const requestLead = /^(?:请)?(?:(?:我)?(?:想要|想找|想看|想选)|只要|只选|帮我找|寻找|筛选|选出|找出|挑选|挑|找|要求|希望)?\s*(?:一些|那种|那些)?\s*/;
 function uncheckedText(text) {
   return text.trim().replace(requestLead, '')
     .replace(/^(?:介于|落在|范围在|在)\s*/, '')
     .replace(/(?:之间|之内|范围内)?(?:的(?:股票|公司|标的|票)|的)?\s*$/, '').trim();
+}
+
+function extractQualitativeTag(leftover) {
+  const m = leftover.match(/^的([^\s，,；;。]{1,8}(?:股|股票|公司|标的|票))$/);
+  if (!m) return null;
+  const tag = m[1];
+  if (mentionsIndustry(tag) || /(?:^|[^A-Za-z])\*?ST(?![A-Za-z])/i.test(tag) ||
+      /(?:排除|剔除|不要|不含|非|美股|港股|A股|沪|深|京)/i.test(tag) || unsupported.test(tag)) return null;
+  return tag;
 }
 
 function percentChoice(metric,evidence,op,value){
@@ -112,7 +121,7 @@ function readThresholds(clause) {
     const rest = clause.slice(0, range.index) + clause.slice(range.index + range[0].length);
     if (/\d|[<>≤≥]/.test(rest)) return {error: '请把每个范围单独写成一项条件。'};
     const leftover=uncheckedText(rest);
-    if(leftover)return {error:'无法核验「'+leftover+'」。请单独描述这项要求。'};
+    if(leftover)return {pairs: [['gte', Number(range[1])], ['lte', Number(range[2])]], leftover};
     return {pairs: [['gte', Number(range[1])], ['lte', Number(range[2])]]};
   }
   const pairs = [];
@@ -126,7 +135,7 @@ function readThresholds(clause) {
     return ' ';
   });
   const leftover=uncheckedText(rest);
-  if(pairs.length&&leftover)return {error:'无法核验「'+leftover+'」。请单独描述这项要求。'};
+  if(pairs.length&&leftover)return {pairs, leftover};
   return /\d|\.\d/.test(rest)
     ? {error: '请为每个数值注明方向，例如“市盈率不超过 25 倍”。'}
     : {pairs};
@@ -170,7 +179,7 @@ function tradeRequest(text) {
   if(/(?:明天|明日|下(?:个)?周|下(?:个)?月|未来).{0,6}(?:大涨|暴涨|飙涨|翻倍)/.test(text))return true;
   return /(?:能|可以|适合|值得|该|要不要)买(?:吗|么|呢|入)|(?:满仓)?买哪[只支个]|哪[只支个].{0,10}(?:能翻倍|能发财)|让我发财|会不会[涨跌]|未来.{0,8}[涨跌]最多|推荐.{0,8}(?:好股|股票)|想买.{0,4}好股票|肯定赚钱/.test(text) || advice.test(text) || /值得[买卖]|(?:该不该|应该)[买卖]/.test(text);
 }
-const unsupported = /股息|分红|市净|净资产|市销率|PEG\b|\bPB\b|ROE|静态市盈率|预期市盈率|远期市盈率|预测市盈率|成交|换手|市值|营收|收入增|利润|经营|基本面|回撤|夏普|量能|K线|资金流|机构|新闻|财报|均线|行业|产业|板块|科技股|银行股|每股收益|现金流|股价(?:[低高小大]于|不超过)|价格(?:[低高小大]于|不超过)|派息|股价便宜|股价低|价格便宜|振幅|股价涨幅|收益率(?:大于|小于|高于|低于)|[元块]|排名|前\s*\d|分位|百分位|倒数|(?:实时|即时)(?:价格|行情|估值)|美股|港股|A股|沪深|科创板|创业板/i;
+const unsupported = /净资产|市销率|PEG\b|ROE|静态市盈率|预期市盈率|远期市盈率|预测市盈率|成交|换手|市值|利润|经营|基本面|回撤|夏普|量能|K线|资金流|机构|新闻|财报|均线|行业|产业|板块|科技股|银行股|现金流|股价(?:[低高小大]于|不超过)|价格(?:[低高小大]于|不超过)|股价便宜|股价低|价格便宜|振幅|股价涨幅|收益率(?:大于|小于|高于|低于)|[元块]|排名|前\s*\d|分位|百分位|倒数|(?:实时|即时)(?:价格|行情|估值)|美股|港股|A股|沪深|科创板|创业板/i;
 const high = /高估值|高波动|更高|偏高|较高|高一点|高一些|高点|波动大|起伏大|剧烈|强烈|估值贵|估值高|市盈率高|本益比高/;
 const low = /低|便宜|合理|稳|平顺|平滑|幅度小|温和|偏小|起伏[少小]|震荡少|小一点|小一些|别太贵|不要太高|别太高|不高|不大|别太大|不要太大|大起大落|上蹿下跳/;
 
@@ -256,7 +265,15 @@ export function parseIntent(text, defaults = {pe:25, vol:30}, classifier = class
     return finish('blocked');
   }
   if (/保证赚钱|包赚|一定赚钱|必赚|保本保收益|(?:下周|明天|未来).{0,6}(?:能赚|赚钱|涨停)|(?:稳赚|肯定赚)/.test(normalized)) { messages.push('未来收益无法保证。可核验公司已披露盈利或过去的价格变动。'); return finish('blocked'); }
-  if (/(?:或(?!以下|以上|等于)|任选|满足其一|任一)/.test(normalized)) {
+  const isAllowedIndustryOrSegment = seg => {
+    if (splitIndustryUnion(seg)) return true;
+    const scoped = seg.match(/^(.+?)(?:里面|之中|当中|里|中)(?:的)?(.+)$/);
+    return !!(scoped && splitIndustryUnion(scoped[1]) && !/或(?!以下|以上|等于)/.test(scoped[2]));
+  };
+  const hasDisallowedOr = /(?:任选|满足其一|任一)/.test(normalized) ||
+    normalized.split(/[，,；;。！？!?\n]|并且|而且|同时|以及|并满足|且|但是|但/u)
+      .some(seg => /或(?!以下|以上|等于)/.test(seg) && !isAllowedIndustryOrSegment(seg.trim()));
+  if (hasDisallowedOr) {
     messages.push('当前条件按“同时满足”执行。请拆成两次筛选，或改为同时满足的条件。');
     return finish('clarify');
   }
@@ -352,7 +369,7 @@ export function parseIntent(text, defaults = {pe:25, vol:30}, classifier = class
       previousMetric=null;continue;
     }
     const cleanEvidence=evidence.replace(requestLead,'').replace(/(?:的(?:股票|公司|标的|票)|的)$/,'');
-    if(/^(?:性价比高|抗跌(?:一点|一些)?|盈利能力强|赚钱能力强|业绩好|基本面好|好股票)$/.test(cleanEvidence)){
+    if(/^(?:性价比高|抗跌(?:一点|一些)?|盈利能力(?:强|不错|好)|赚钱能力(?:强|不错|好)|盈利不错|业绩(?:好|不错)|基本面好|好股票)$/.test(cleanEvidence)){
       const menu=/盈利|赚钱|业绩|基本面/.test(cleanEvidence)?{prompt:'你想核验财报盈利，还是核验收入增长？单期指标不足以比较长期盈利能力。',options:[['已披露基本每股盈余 > 0 元','eps','gt',0],['单月营收同比 > 0%','growth','gt',0]]}:
         cleanEvidence.includes('抗跌')?{prompt:'你想看过去价格波动小，还是看这段期间收盘价没有下跌？',options:[['20 日年化波动率 ≤ 30%','vol','lte',30],['20 日价格涨跌幅 ≥ 0%','periodReturn','gte',0]]}:
         {prompt:'你想从哪个角度开始衡量？下面是可以修改的研究起点。',options:[['估值 · 市盈率 ≤ 25倍','pe','lte',25],['盈利 · 基本每股盈余 > 0 元','eps','gt',0],['经营 · 单月营收同比 > 0%','growth','gt',0]]};
@@ -371,12 +388,16 @@ export function parseIntent(text, defaults = {pe:25, vol:30}, classifier = class
       choices.push({evidence,prompt:'当前仅提供 20 日累计涨跌幅，无法核验是否逐日连涨。若改用累计涨跌幅作为起点，可在下方选择：',options:[['20 日涨跌幅 > 5%','periodReturn','gt',5],['20 日涨跌幅 > 0%','periodReturn','gt',0]]});
       previousMetric=null;continue;
     }
-    if(/^(?:高股息|股息率?高|高分红|分红高|能分红)(?:一点|一些)?(?:的(?:股票|公司))?$/.test(evidence)){
+    if(/^(?:高(?:股息|分红|殖利率|派息)|(?:历史)?(?:股息率?|分红率?|殖利率|派息)(?:比较|较|偏|挺|蛮|很)?(?:高|不错|还行|还可以|可以|好|可观|稳定|稳健)|(?:能|有|会)(?:分红|派息))(?:一点|一些)?$/.test(cleanEvidence)){
       choices.push({evidence,prompt:'历史股息率需要明确下限。可选择下方研究起点，再自行修改阈值。',options:[['历史股息率 > 3%','divYield','gt',3],['历史股息率 > 5%','divYield','gt',5]]});
       previousMetric=null;continue;
     }
-    if(/^(?:低市净率|市净率低|低PB|PB低)(?:一点|一些)?(?:的(?:股票|公司))?$/i.test(evidence)){
+    if(/^(?:低市净率|市净率低|低PB|PB低)(?:一点|一些)?$/i.test(cleanEvidence)){
       choices.push({evidence,prompt:'市净率需要明确上限。可选择下方研究起点，再自行修改阈值。',options:[['市净率 ≤ 1.5 倍','pb','lte',1.5],['市净率 ≤ 2 倍','pb','lte',2]]});
+      previousMetric=null;continue;
+    }
+    if(/^(?:不要|排除|剔除|不选|不看|别选|非)(?:亏损|亏钱)(?:的)?(?:股票|公司|标的|股)?$/.test(cleanEvidence)){
+      choices.push({evidence,prompt:'当前快照可按最新已披露三季报基本每股盈余核验盈利状态（单期盈利不代表全年或长期不亏损）。是否采用以下起点？',options:[['基本每股盈余（EPS） > 0 元','eps','gt',0]]});
       previousMetric=null;continue;
     }
     if (profitPhrase.test(evidence)) {
@@ -448,13 +469,30 @@ export function parseIntent(text, defaults = {pe:25, vol:30}, classifier = class
         messages.push('请写明' + metrics[metric].label + '的方向、数值及单位，例如“大于 0' + expectedUnit + '”。');
         previousMetric=metric;continue;
       }
+      let qualTag='';
+      if(parsed.leftover){
+        qualTag=extractQualitativeTag(parsed.leftover)??'';
+        if(!qualTag){
+          messages.push('无法核验「'+evidence+'」中的「'+parsed.leftover.replace(/^的/,'')+'」，整句数值条件未纳入筛选。请单独描述这项要求。');
+          previousMetric=metric;continue;
+        }
+      }
+      const added=[];
       for(const [op,value] of parsed.pairs){
         if(metrics[metric].unit==='%'&&Math.abs(value)>0&&Math.abs(value)<1&&!/%/.test(evidence)){
           choices.push(percentChoice(metric,evidence,op,value));continue;
         }
         if(!Number.isFinite(value) || (['close','pb','divYield'].includes(metric) && value < 0) || (['close','pb'].includes(metric) && value === 0 && ['eq','lt','lte'].includes(op))){
           messages.push('请检查“' + evidence + '”的数值范围。');
-        }else conditions.push({metric,op,value,source:'explicit',evidence});
+        }else{
+          const rule={metric,op,value,source:'explicit',evidence};
+          conditions.push(rule);added.push(rule);
+        }
+      }
+      if(qualTag){
+        messages.push(added.length
+          ?'无法核验「'+qualTag+'」标签，已保留其中的「'+added.map(describeRule).join('、')+'」供核对；如仅按数值筛选请确认。'
+          :'无法核验「'+qualTag+'」标签，请确认数值条件后再筛选。');
       }
       previousMetric=metric;
       continue;
@@ -481,13 +519,18 @@ export function parseIntent(text, defaults = {pe:25, vol:30}, classifier = class
     const windows = Array.from(evidence.matchAll(/(\d+)\s*(?:个)?(?:交易)?(?:日|天)/g));
     const durationRemoved = evidence.replace(/(?:最近|过去|近)?\s*\d+\s*(?:个)?(?:交易)?(?:日|天)\s*(?:的)?/g, '');
     const unsupportedWindow = windows.some(match => Number(match[1]) !== 20) ||
-      /(?:周|月|季度|年以来|近一年|过去一年|近1年|过去1年|日均|日波动率)/.test(durationRemoved);
+      /(?:周|月|季度|年以来|(?:\d+|[一二两三四五六七八九十])\s*年|日均|日波动率)/.test(durationRemoved);
     if (unsupportedWindow || unsupported.test(evidence) || /风险|[一二两三四五六七八九十\d]+只|[一二两三四五六七八九十\d]+支/.test(evidence)) {
       messages.push('“' + evidence + '”涉及当前快照未提供的指标、市场或周期，请改写或删去。');
       previousMetric = null;
       continue;
     }
     const clause = durationRemoved;
+    if (/(?:股息|分红|派息|殖利率|市净|\bPB\b|每股盈余|每股收益|\bEPS\b|营收|营业收入)/i.test(clause)) {
+      messages.push('请为“' + evidence + '”写明具体方向和数值阈值（例如“股息率大于3%”“市净率低于1.5倍”“营收同比大于0%”或“基本每股盈余大于0元”）。');
+      previousMetric = null;
+      continue;
+    }
     if (/(?:排除|剔除|不要|不想要|不考虑|不含)[^，；]{1,16}(?:于|超过|[<>=≤≥])/.test(clause) &&
         !/(?:不要(?:大于|高于|超过|小于|低于|少于))/.test(clause)) {
       messages.push('请将排除条件改写为需要保留的数值范围。');
@@ -512,13 +555,30 @@ export function parseIntent(text, defaults = {pe:25, vol:30}, classifier = class
       continue;
     }
     if (parsed.pairs.length) {
+      let qualTag='';
+      if (parsed.leftover) {
+        qualTag = extractQualitativeTag(parsed.leftover) ?? '';
+        if (!qualTag) {
+          messages.push('无法核验「' + evidence + '」中的「' + parsed.leftover.replace(/^的/, '') + '」，整句数值条件未纳入筛选。请单独描述这项要求。');
+          continue;
+        }
+      }
+      const added=[];
       for (const [op,value] of parsed.pairs) {
         if(metrics[metric].unit==='%'&&Math.abs(value)>0&&Math.abs(value)<1&&!/%/.test(evidence)){
           choices.push(percentChoice(metric,evidence,op,value));continue;
         }
         if (!Number.isFinite(value) || value < 0 || (metric === 'pe' && value === 0 && ['eq','lt','lte'].includes(op))) {
           messages.push('快照仅比较正市盈率与非负历史波动率，请检查“' + evidence + '”。');
-        } else conditions.push({metric,op,value,source:'explicit',evidence});
+        } else {
+          const rule={metric,op,value,source:'explicit',evidence};
+          conditions.push(rule);added.push(rule);
+        }
+      }
+      if (qualTag) {
+        messages.push(added.length
+          ?'无法核验「'+qualTag+'」标签，已保留其中的「'+added.map(describeRule).join('、')+'」供核对；如仅按数值筛选请确认。'
+          :'无法核验「'+qualTag+'」标签，请确认数值条件后再筛选。');
       }
     } else {
       const op = suggestedOp(clause);
@@ -529,6 +589,17 @@ export function parseIntent(text, defaults = {pe:25, vol:30}, classifier = class
       const value = defaults?.[metric] ?? (metric === 'pe' ? 25 : 30);
       conditions.push({metric,op,value,source:'suggested',evidence});
     }
+  }
+  // Drop redundant qualitative suggestions when an explicit numeric bound already exists in the same direction.
+  const hasExplicitBound = (metric, dir) => conditions.some(c =>
+    c.metric === metric && c.source === 'explicit' &&
+    (c.op === 'eq' || (dir === 'upper' ? ['lt', 'lte'].includes(c.op) : ['gt', 'gte'].includes(c.op)))
+  );
+  for (let i = conditions.length - 1; i >= 0; i--) {
+    const c = conditions[i];
+    if (c.source !== 'suggested') continue;
+    const dir = ['lt', 'lte'].includes(c.op) ? 'upper' : ['gt', 'gte'].includes(c.op) ? 'lower' : null;
+    if (dir && hasExplicitBound(c.metric, dir)) conditions.splice(i, 1);
   }
   for (const m of new Set(ignored)) {
     if (conditions.some(c => c.metric === m)) {
@@ -552,13 +623,13 @@ export function parseIntent(text, defaults = {pe:25, vol:30}, classifier = class
 // A follow-up changes one existing boundary. Fully match the instruction so an
 // extra request, negation, unsupported unit or time window cannot be discarded.
 const editVerbs = '放宽|放松|收紧|收窄|调高|提高|上调|调低|降低|下调|调整|修改|调|改|换';
-const contextMarker = /放宽|放松|收紧|收窄|调高|调低|上调|下调|提高到|提高至|降低到|降低至|(?:调整|修改|改|调|换)(?:到|至|成|为|高|低|大|小)|(?:其他|其余|其它)(?:的)?(?:条件|规则|阈值)?(?:都|均)?(?:保持|维持)?(?:不变|不动|照旧)|上次的|沿用|比(?:上次|刚才|原来)|再(?:低|高|稳|便宜|松|紧)(?:一)?(?:点|些)/;
-const keepClause = /^(?:保持|维持)?(?:其他|其余|其它)(?:的)?(?:条件|规则|阈值)?(?:都|均)?(?:(?:保持|维持)(?:不变|不动|照旧)?|不变|不动|照旧)$/;
+const contextMarker = /放宽|放松|收紧|收窄|调高|调低|上调|下调|提高到|提高至|降低到|降低至|(?:调整|修改|改|调|换)(?:到|至|成|为|高|低|大|小)|(?:其他|其余|其它|别的|剩下)(?:的)?(?:条件|规则|阈值)?(?:都|均)?(?:保持|维持)?(?:不变|不动|照旧)|上次的|沿用|比(?:上次|刚才|原来)|再(?:低|高|稳|便宜|松|紧)(?:一)?(?:点|些)/;
+const keepClause = /^(?:保持|维持)?(?:其他|其余|其它|别的|剩下)(?:的)?(?:条件|规则|阈值)?(?:都|均)?(?:(?:保持|维持)(?:不变|不动|照旧)?|不变|不动|照旧)$/;
 const commandPattern = new RegExp(
   '^(?:麻烦|请|再|帮我|只|仅|把|将)*' +
   '(收盘价|当日涨跌幅|市净率|股息率|基本每股盈余|每股收益|EPS|20日涨跌幅|营收同比|单月营收同比|市盈率|本益比|估值|P\\/?E|(?:(?:近|过去|最近)?20(?:个)?(?:交易)?[日天])?(?:年化|历史)?波动率|波动)' +
   '(?:的)?(上限|下限|阈值|门槛|条件)?(?:再)?(' + editVerbs + ')(?:到|至|为|成)' +
-  '(' + numberPattern + ')(元|倍|%)?(?:吧)?$', 'i'
+  '(' + numberPattern + ')(元|倍|%)?(及以下|以下|以内|及以上|以上)?(?:吧)?$', 'i'
 );
 const boundMatches = {
   上限: ['lt','lte'],
@@ -690,7 +761,7 @@ export function parseFollowUp(text, applied, currency = 'TWD') {
   const singleRemove = normalized.match(/^(?:去掉|删除|移除)(.+?)(?:的)?条件$/);
   const hasAddVerb = /^(?:再)?(?:加上|添加|增加)/.test(normalized);
   const hasApplied = Array.isArray(applied) && applied.length > 0 && !applied.some(c => !c || typeof c !== 'object') && !validate(applied);
-  const explain = (message, status = 'clarify') => ({status, conditions:[], messages:[message], model:modelName});
+  const explain = (message, status = 'clarify') => ({status, conditions:[], messages:[message], model:modelName, ...(status==='clarify'&&hasApplied?{preserveDraft:true}:{})});
 
   if (singleRemove && !/[，,；;。]|和|与|及|、/.test(singleRemove[1])) {
     if (text.length > 300) return explain('请把本次调整缩短到 300 字以内。');
@@ -717,16 +788,21 @@ export function parseFollowUp(text, applied, currency = 'TWD') {
     .filter(clause => clause && !keepClause.test(clause));
   if (clauses.length === 1 && commandPattern.test(clauses[0])) {
     const parsed = clauses[0].match(commandPattern);
-    const [, name, boundary, verb, numeric, specifiedUnit] = parsed;
+    const [, name, boundary, verb, numeric, specifiedUnit, dirSuffix] = parsed;
     const metric = name==='收盘价'?'close':name==='当日涨跌幅'?'dayReturn':name==='市净率'?'pb':name==='股息率'?'divYield':/盈余|每股收益|EPS/i.test(name)?'eps':name.includes('涨跌幅')?'periodReturn':name.includes('营收')?'growth':name.includes('波动')?'vol':'pe';
     const target = metrics[metric];
     if (specifiedUnit && specifiedUnit !== target.unit) return explain(target.label + '请使用单位“' + target.unit + '”。');
+    const suffixBoundary = dirSuffix ? (dirSuffix.endsWith('上') ? '下限' : '上限') : null;
+    if (boundary && boundMatches[boundary] && suffixBoundary && boundary !== suffixBoundary) {
+      return explain('调整描述中的「' + boundary + '」与「' + dirSuffix + '」方向不一致，请核对。');
+    }
+    const effectiveBoundary = (boundary && boundMatches[boundary]) ? boundary : suffixBoundary;
     const indexes = applied.map((rule, i) => ({rule, i})).filter(({rule}) => rule.metric === metric);
     if (!indexes.length) return explain('上次已执行条件里没有' + target.short + '。请新增该条件，或重新输入完整策略。');
-    const matches = boundary && boundMatches[boundary]
-      ? indexes.filter(({rule}) => boundMatches[boundary].includes(rule.op))
+    const matches = effectiveBoundary
+      ? indexes.filter(({rule}) => boundMatches[effectiveBoundary].includes(rule.op))
       : indexes;
-    if (!matches.length) return explain('没有找到指定的' + target.short + boundary + '，请核对已执行条件的比较方向。');
+    if (!matches.length) return explain('没有找到指定的' + target.short + effectiveBoundary + '，请核对已执行条件的比较方向。');
     if (matches.length > 1) return explain('上次策略有多条' + target.short + '条件。请明确上限或下限；同侧有多条时请在条件编辑器中选择。');
     const {rule, i} = matches[0];
     const value = Number(numeric);
