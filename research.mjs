@@ -48,7 +48,7 @@ export function readStrategies(storage) {
 export function storeStrategy(storage,name,snapshot,rules,id=crypto.randomUUID(),market='tw',order=null) {
   const cleanName=name.trim().slice(0,60);
   if(!cleanName||rules.length>8||validate(rules)) throw Error('请填写名称并保存一组有效条件。');
-  const card={name:cleanName,market,snapshot,savedAt:new Date().toISOString(),rules:rules.map(({metric,op,value})=>({metric,op,value}))};
+  const card={name:cleanName,market,snapshot,savedAt:new Date().toISOString(),rules:rules.map(({metric,op,value,allowMissing})=>allowMissing?{metric,op,value,allowMissing:true}:{metric,op,value})};
   if(order&&Object.hasOwn(metrics,order.metric)&&[1,-1].includes(order.dir))card.order={metric:order.metric,dir:order.dir};
   storage.setItem(prefix+id,JSON.stringify(card));
   return card;
@@ -81,7 +81,7 @@ export function storeMonitor(storage,name,snapshot,rules,baselineCodes,{id=crypt
   if(!cleanName||!Array.isArray(rules)||!rules.length||rules.length>8||validate(rules)||!monitorTriggers.has(trigger)||!Array.isArray(baselineCodes))
     throw Error('请填写监控名称并基于一组有效条件创建任务。');
   const codes=[...new Set(baselineCodes.filter(c=>typeof c==='string'&&c.trim()))].sort();
-  const task={name:cleanName,market,snapshot,trigger,savedAt:new Date().toISOString(),rules:rules.map(({metric,op,value})=>({metric,op,value})),baselineCodes:codes,baselineCount:codes.length};
+  const task={name:cleanName,market,snapshot,trigger,savedAt:new Date().toISOString(),rules:rules.map(({metric,op,value,allowMissing})=>allowMissing?{metric,op,value,allowMissing:true}:{metric,op,value}),baselineCodes:codes,baselineCount:codes.length};
   storage.setItem(monitorPrefix+id,JSON.stringify(task));
   return {...task,key:monitorPrefix+id};
 }
@@ -119,7 +119,7 @@ function csvChecks(checks) {
   if(!Array.isArray(checks)||!checks.length)return '';
   return checks.map(c=>{
     const label=c.metric==='industry'?(c.op==='eq'?'保留':'排除')+(industries[c.value]??c.value):(metrics[c.metric]?.short??c.metric)+(operators[c.op]?.symbol??c.op)+c.value+(metrics[c.metric]?.unit??'');
-    return (csvStates[c.state]??c.state)+':'+label;
+    return (csvStates[c.state]??c.state)+':'+label+(c.allowMissing&&c.missing?'(缺数放行)':'');
   }).join('；');
 }
 export function buildCsv(rows,{market='tw',asOf='',researchAsOf=''}={}) {

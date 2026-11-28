@@ -56,7 +56,7 @@ export function validate(conditions) {
 }
 export function matchesRule(stock,rule) {
   const actual=stock[rule.metric];
-  if(!usableValue(rule.metric,actual))return false;
+  if(!usableValue(rule.metric,actual))return !!rule.allowMissing;
   if(actual===rule.value&&(rule.metric==='dayReturn'||rule.metric==='periodReturn')){
     const start=rule.metric==='dayReturn'?stock.previousClose:stock.closes?.[0]?.close;
     if(start>0&&stock.close>0)return operators[rule.op].test(comparePriceReturn(stock.close,start,rule.value),0);
@@ -71,7 +71,7 @@ export function screen(stocks, conditions) {
     const checks = conditions.map(c => {
       const actual = stock[c.metric];
       const missing = !usableValue(c.metric,actual);
-      return { ...c, actual, state: missing ? 'unknown' : matchesRule(stock,c) ? 'pass' : 'fail' };
+      return { ...c, actual, missing, state: missing ? (c.allowMissing ? 'pass' : 'unknown') : matchesRule(stock,c) ? 'pass' : 'fail' };
     });
     // A definite failure suffices to exclude, even if another input is missing.
     const state = checks.some(c => c.state === 'fail') ? 'fail' : checks.some(c => c.state === 'unknown') ? 'unknown' : 'pass';

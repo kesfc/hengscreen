@@ -150,13 +150,43 @@ function suggestedOp(clause) {
   return null;
 }
 
+const metricNameMap = {
+  市盈率:'pe', 本益比:'pe', PE:'pe', 估值:'pe',
+  波动率:'vol', 年化波动率:'vol', 波动:'vol',
+  营收同比:'growth', 单月营收同比:'growth', 营收:'growth', 营业收入:'growth',
+  每股收益:'eps', 基本每股盈余:'eps', 每股盈余:'eps', EPS:'eps',
+  股息率:'divYield', 历史股息率:'divYield', 殖利率:'divYield', 分红:'divYield',
+  市净率:'pb', PB:'pb',
+  行业:'industry',
+  '20日涨跌幅':'periodReturn', '20日价格涨跌幅':'periodReturn',
+  收盘价:'close', 股价:'close', 价格:'close',
+  当日涨跌幅:'dayReturn', 单日涨跌幅:'dayReturn'
+};
+const metricWords = Object.keys(metricNameMap).sort((a,b)=>b.length-a.length).join('|');
+const resolveMetricName = raw => metricNameMap[raw] ?? metricNameMap[String(raw ?? '').toUpperCase()] ?? null;
+const multiIgnorePattern = new RegExp('(不再|不(?:需要|用|必|要)?(?:再)?(?:考虑|看|限(?:制)?|管|筛(?:选)?|要求)|取消|去掉|删(?:除|掉)|移除)\\s*(' + metricWords + ')\\s*(?:和|与|及|、)\\s*(' + metricWords + ')(?:的?(?:条件|限制|门槛|要求|规则))?', 'gi');
+const ignoreMetricCapture = new RegExp('^(?:也|都|再|并|同时)?(?:(?:不再|不(?:需要|用|必|要)?)(?:再)?(?:考虑|看|限(?:制)?|管|筛(?:选)?|要求)|取消|去掉|删(?:除|掉)|移除)(' + metricWords + ')(?:的?(?:条件|限制|门槛|要求|规则))?(?:了|吧)?$', 'i');
+const ignoreMetricSuffix = new RegExp('^(' + metricWords + ')(?:的?(?:条件|限制|门槛|要求|规则))?(?:也|都)?(?:不限(?:制)?|不(?:需要|用|必|再)?(?:考虑|看|管|筛(?:选)?|要求)|取消|去掉|删除|移除)(?:了|吧)?$', 'i');
+const clearOrderPattern = new RegExp('^(?:(?:取消|去掉|删除|移除|不要|不用)(?:(?:' + metricWords + ')(?:的)?)?(?:排序|排列)|(?:恢复|改回|使用)?默认(?:排序|顺序))(?:了|吧)?$', 'i');
+const retainMissingPattern = new RegExp(
+  '^(?!.*(?:只要|只看|只选|只保留|仅保留|仅看|仅选|专门|专筛))' +
+  '(?:' +
+    '(?:(?:缺少?|缺失)?(' + metricWords + ')(?:缺失|缺数|为空)(?:的(?:股票|公司|标的|票)|的)?(?:也(?:要|得)?|同样|均|都)?(?:保留|留着|包含|纳入|算上))' +
+    '|(?:(?:不(?:要|必|用)?排除|别排除|保留|包含|纳入)(?:缺少?|缺失)?(' + metricWords + ')(?:缺失|缺数|为空)(?:的(?:股票|公司|标的|票)|的)?)' +
+    '|(?:(?:保留|包含|纳入|不(?:要|必|用)?排除|别排除)(?:缺失|缺少|缺)(' + metricWords + ')(?:的(?:股票|公司|标的|票)|的)?)' +
+    '|(?:(?:缺失|缺少|缺)(' + metricWords + ')(?:的(?:股票|公司|标的|票)|的)?(?:也(?:要|得)?|同样|均|都)?(?:保留|留着|包含|纳入|算上))' +
+  ')$', 'i'
+);
+const emptyQueryMessage = '请描述市盈率、历史波动或营收同比的筛选条件。';
+const missingConflictText = m => '当前草案包含' + metrics[m].short + '过滤条件，与“保留' + metrics[m].short + '缺失标的”在三态口径下存在冲突。请选择处理方式：取消' + metrics[m].short + '门槛、缺数直接放行，或保持严格三态（缺数归入待核验）。';
+
 export function parseIntent(text, defaults = {pe:25, vol:30}, classifier = classify, currency = 'TWD') {
   const conditions = [];
   const messages = [];
   let proposal=null, profitQuestion=false;
-  const choices=[];
+  const choices=[], ignored=[], retainMissing=[], missingConflicts=[];
   let companyProfitQuery='', order=null;
-  const finish = status => ({status, conditions, order, messages:[...new Set(messages)], proposal, profitQuestion, companyProfitQuery, choices, model:modelName});
+  const finish = status => ({status, conditions, order, ignored:[...new Set(ignored)], retainMissing:[...new Set(retainMissing)], missingConflicts:[...new Set(missingConflicts)], messages:[...new Set(messages)], proposal, profitQuestion, companyProfitQuery, choices, model:modelName});
   if (typeof text !== 'string' || !text.trim()) {
     messages.push('请输入想找的股票特征，例如“估值低一些，走势稳一点”。');
     return finish('clarify');
@@ -196,6 +226,7 @@ export function parseIntent(text, defaults = {pe:25, vol:30}, classifier = class
   }
   let previousMetric = null;
   const segmented = normalized
+    .replace(multiIgnorePattern,'$1$2，$1$3')
     .replace(/(高成长)(?=低估值|便宜)/g,'$1，').replace(/(便宜点?)(?=能分红)/g,'$1，')
     .replace(/(便宜)(?:又|也)(?:要)?贵/g,'低估值，高估值').replace(/(低波动)又要(高波动)/g,'$1，$2')
     .replace(/(?:介于|在)\s*([-+]?\d+(?:\.\d+)?(?:倍|元|%)?)\s*(?:和|与)\s*([-+]?\d+(?:\.\d+)?(?:倍|元|%)?)\s*之间/g, '$1至$2')
@@ -207,7 +238,17 @@ export function parseIntent(text, defaults = {pe:25, vol:30}, classifier = class
   const profitPhrase=/^(?:我)?(?:想要|想找|想选|想看|帮我找|找|筛选)?(?:一些|那种)?(?:能)?[赚挣](?:钱|到钱)(?:的)?(?:股票|公司|票)?$/;
   const sortable={市盈率:'pe',本益比:'pe',PE:'pe',收盘价:'close',股价:'close',波动率:'vol',年化波动率:'vol',当日涨跌幅:'dayReturn','20日涨跌幅':'periodReturn',营收同比:'growth',股息率:'divYield',市净率:'pb'};
   for (const evidence of clauses) {
-    if(/^不(?:需要|用|必)考虑(?:市盈率|本益比|波动率|估值|股息率|市净率)$/.test(evidence)){
+    const compact = evidence.replace(/\s+/g, '');
+    const ignoredMatch = compact.match(ignoreMetricCapture) ?? compact.match(ignoreMetricSuffix);
+    if(ignoredMatch){
+      const m = resolveMetricName(ignoredMatch[1]);
+      if(m) ignored.push(m);
+      previousMetric=null;continue;
+    }
+    const retainMatch = compact.match(retainMissingPattern);
+    if(retainMatch){
+      const m = resolveMetricName(retainMatch[1] || retainMatch[2] || retainMatch[3] || retainMatch[4]);
+      if(m) retainMissing.push(m);
       previousMetric=null;continue;
     }
     const inclusive=evidence.match(/^含([-+]?\d+(?:\.\d+)?)(倍|元|%)?$/);
@@ -423,11 +464,22 @@ export function parseIntent(text, defaults = {pe:25, vol:30}, classifier = class
       conditions.push({metric,op,value,source:'suggested',evidence});
     }
   }
+  for (const m of new Set(ignored)) {
+    if (conditions.some(c => c.metric === m)) {
+      messages.push('同一句同时要求筛选' + metrics[m].short + '和忽略' + metrics[m].short + '，请明确是否保留该条件。');
+    }
+  }
+  for (const m of new Set(retainMissing)) {
+    if (conditions.some(c => c.metric === m)) {
+      missingConflicts.push(m);
+      messages.push(missingConflictText(m));
+    }
+  }
   messages.push(...findConflicts(conditions));
   const conflict=conditions.length?validate(conditions):'';
   if(conflict&&!messages.length)messages.push(conflict);
-  if (!conditions.length && !messages.length && !proposal && !profitQuestion && !choices.length && !order) messages.push('请描述市盈率、历史波动或营收同比的筛选条件。');
-  if (messages.length || proposal || profitQuestion || choices.length) return finish('clarify');
+  if (!conditions.length && !messages.length && !proposal && !profitQuestion && !choices.length && !order) messages.push(emptyQueryMessage);
+  if (messages.length || proposal || profitQuestion || choices.length || missingConflicts.length) return finish('clarify');
   return finish('ready');
 }
 
@@ -447,73 +499,198 @@ const boundMatches = {
   下限: ['gt','gte']
 };
 
+const followUpHint = /(?:不(?:需要|用|必|再|要)?(?:考虑|看|限|管|筛|要求)|取消|去掉|删|移除|不限|加上|添加|增加|补充|新增|缺失|缺数|为空|排序|排列|默认顺序|升序|降序|从[高低大小]到[高低大小]|由[高低大小]到[高低大小]|越[高低]越好)/;
+const addClauseLead = /^(?:再|并|同时|另外)?(?:加上|添加|增加|补充|新增)(.+)$/;
+const exclusiveLead = /^(?:只要|只看|只选|仅保留|仅看|仅选)/;
+
+function resolveCompoundFollowUp(text, applied, currency) {
+  const prepped = normalize(text.trim())
+    .replace(multiIgnorePattern, '$1$2，$1$3');
+  const rawClauses = prepped.split(/[，,；;。！？!?\n]|并且|而且|同时|以及|并将|并把/)
+    .map(x => x.trim()).filter(Boolean);
+  let hasKeep = false, clearOrder = false, hasExplicitAdd = false, hasExclusiveOnly = false;
+  const contentClauses = [];
+  for (const raw of rawClauses) {
+    const compact = raw.replace(/\s+/g, '');
+    if (keepClause.test(compact)) { hasKeep = true; continue; }
+    if (clearOrderPattern.test(compact)) { clearOrder = true; continue; }
+    const addMatch = compact.match(addClauseLead);
+    if (addMatch) {
+      hasExplicitAdd = true;
+      contentClauses.push(addMatch[1]);
+      continue;
+    }
+    if (exclusiveLead.test(compact)) hasExclusiveOnly = true;
+    contentClauses.push(raw);
+  }
+  const hasExplicitEdit = hasExplicitAdd || hasKeep || clearOrder;
+  if (!contentClauses.length) {
+    if (clearOrder) {
+      const kept = applied.map(c => ({...c}));
+      return {status:'ready', conditions:kept, order:null, keepOrder:false, ignored:[], retainMissing:[], missingConflicts:[], messages:['已取消排序，沿用 ' + kept.length + ' 条已执行条件并恢复默认顺序。请核对后执行。'], model:modelName};
+    }
+    return null;
+  }
+  const p = parseIntent(contentClauses.join('，'), undefined, undefined, currency);
+  if (p.status === 'blocked') return p;
+  if (p.proposal || p.profitQuestion || p.choices.length) {
+    if (hasExplicitEdit) return {status:'clarify', conditions:[], order:null, ignored:[], retainMissing:[], missingConflicts:[], messages:['新增或修改条件需要明确指标和阈值，请补充完整后再执行。'], model:modelName};
+    return null;
+  }
+  const realErrors = p.messages.filter(m => m !== emptyQueryMessage && !m.includes('三态口径下存在冲突'));
+
+  // Explicit follow-up edit: add/keep/clearOrder combined with optional revocations, sorting, and missing retention.
+  if (hasExplicitEdit) {
+    const base = applied.filter(c => !p.ignored.includes(c.metric)).map(c => ({...c}));
+    const merged = [...base, ...p.conditions];
+    const errors = [...realErrors];
+    if (hasExplicitAdd && !p.conditions.length && !errors.length) errors.push('新增条件需要一个明确指标和阈值。请先写出完整条件。');
+    if (merged.length > 8) errors.push('最多同时检查 8 项条件。');
+    if (merged.length) {
+      const vErr = validate(merged);
+      if (vErr) errors.push(vErr);
+    }
+    const missingConflicts = p.retainMissing.filter(m => merged.some(c => c.metric === m));
+    for (const m of missingConflicts) errors.push(missingConflictText(m));
+    const finalOrder = clearOrder ? null : p.order;
+    const keepOrder = !clearOrder && !finalOrder;
+    if (errors.length) {
+      return {...p, status:'clarify', conditions:realErrors.length && !merged.length ? [] : merged, order:finalOrder, keepOrder, missingConflicts, messages:[...new Set(errors)]};
+    }
+    if (!merged.length && !finalOrder) {
+      return {...p, status:'clarify', conditions:[], order:null, keepOrder:false, missingConflicts:[], messages:['移除条件后没有剩余筛选或排序条件。请补充新条件或排序方式。']};
+    }
+    const parts = [];
+    if (p.ignored.length) parts.push('已移除' + p.ignored.map(m => metrics[m]?.short ?? m).join('、') + '条件');
+    if (p.conditions.length) parts.push('已新增 ' + p.conditions.length + ' 条条件');
+    if (clearOrder) parts.push('已恢复默认顺序');
+    if (base.length) parts.push('沿用其余 ' + base.length + ' 条已执行条件');
+    else if (finalOrder && !merged.length) parts.push('将按' + metrics[finalOrder.metric].short + (finalOrder.dir === -1 ? '升序' : '降序') + '展示全池');
+    return {...p, status:'ready', conditions:merged, order:finalOrder, keepOrder, missingConflicts:[], messages:[(parts.join('，') || '草案已更新') + '。请核对后执行。']};
+  }
+
+  // Implicit follow-up with NO new filter conditions: revoke metrics, retain missing, or change sort.
+  if (!p.conditions.length && (p.ignored.length || p.retainMissing.length || p.order)) {
+    const remaining = applied.filter(c => !p.ignored.includes(c.metric)).map(c => ({...c}));
+    const errors = [...realErrors];
+    const missingConflicts = p.retainMissing.filter(m => remaining.some(c => c.metric === m));
+    for (const m of missingConflicts) errors.push(missingConflictText(m));
+    if (errors.length) {
+      return {...p, status:'clarify', conditions:remaining, keepOrder:!p.order, missingConflicts, messages:[...new Set(errors)]};
+    }
+    if (p.ignored.length) {
+      const removedNames = p.ignored.map(m => metrics[m]?.short ?? m).join('、');
+      if (!remaining.length && !p.order) {
+        return {...p, status:'clarify', conditions:[], order:null, missingConflicts:[], messages:['已移除' + removedNames + '条件，当前没有剩余筛选或排序条件。请补充新条件或排序方式。']};
+      }
+      const removedAny = remaining.length < applied.length;
+      const summary = remaining.length
+        ? (removedAny ? '已移除' + removedNames + '条件，' : '上次条件不含' + removedNames + '；') + '沿用其余 ' + remaining.length + ' 条已执行条件。请核对后执行。'
+        : '已移除' + removedNames + '条件，将按' + metrics[p.order.metric].short + (p.order.dir === -1 ? '升序' : '降序') + '展示全池。请核对后执行。';
+      return {...p, status:'ready', conditions:remaining, keepOrder:!p.order, missingConflicts:[], messages:[summary]};
+    }
+    if (p.order || p.retainMissing.length) {
+      const summary = p.order
+        ? '已沿用上次 ' + remaining.length + ' 条已执行条件，调整排序。请核对后执行。'
+        : '已沿用上次 ' + remaining.length + ' 条已执行条件并保留缺数标的。请核对后执行。';
+      return {...p, status:'ready', conditions:remaining, keepOrder:!p.order, missingConflicts:[], messages:[summary]};
+    }
+  }
+
+  // Ambiguous revoke + new condition without explicit "再加上/其他条件不变" or "只要" when other old rules remain.
+  if (p.ignored.length && p.conditions.length && !hasExclusiveOnly && !realErrors.length) {
+    const remaining = applied.filter(c => !p.ignored.includes(c.metric)).map(c => ({...c}));
+    const unmentioned = remaining.filter(r => !p.conditions.some(n => n.metric === r.metric));
+    if (unmentioned.length) {
+      const keepAndAdd = [...remaining, ...p.conditions];
+      const replaceOnly = p.conditions.map(c => ({...c}));
+      const unmentionedNames = unmentioned.map(c => metrics[c.metric].short).join('、');
+      return {
+        ...p,
+        status:'clarify',
+        conditions:[],
+        missingConflicts:[],
+        ambiguousFollowUp:{keepAndAdd, replaceOnly, unmentionedNames, order:p.order, retainMissing:p.retainMissing},
+        messages:['上次已执行策略还包含' + unmentionedNames + '条件。请确认是在原策略上修改，还是新建仅含本轮条件的策略。']
+      };
+    }
+  }
+  return null;
+}
+
 export function parseFollowUp(text, applied, currency = 'TWD') {
   if (typeof text !== 'string' || !text.trim()) return null;
   const normalized = normalize(text.trim()).replace(/\s+/g,'');
-  const add=normalized.match(/^(?:再)?(?:加上|添加|增加)(.+?)(?:，?其他条件不变)?$/);
-  const remove=normalized.match(/^(?:去掉|删除|移除)(.+?)(?:的)?条件$/);
-  if (!contextMarker.test(normalized)&&!add&&!remove) return null;
+  const singleRemove = normalized.match(/^(?:去掉|删除|移除)(.+?)(?:的)?条件$/);
+  const hasAddVerb = /^(?:再)?(?:加上|添加|增加)/.test(normalized);
+  const hasApplied = Array.isArray(applied) && applied.length > 0 && !applied.some(c => !c || typeof c !== 'object') && !validate(applied);
   const explain = (message, status = 'clarify') => ({status, conditions:[], messages:[message], model:modelName});
+
+  if (singleRemove && !/[，,；;。]|和|与|及|、/.test(singleRemove[1])) {
+    if (text.length > 300) return explain('请把本次调整缩短到 300 字以内。');
+    if (tradeRequest(normalized)) return explain('产品只核对历史条件。请移除买卖建议或收益预测，再调整阈值。','blocked');
+    if (!hasApplied) return explain('先确认并执行一组完整条件，再说明想调整的指标和新阈值。');
+    const target = resolveMetricName(singleRemove[1]);
+    if (!target || applied.filter(c => c.metric === target).length !== 1) return explain('无法唯一确定要移除的规则，请在条件卡上选择。');
+    const conditions = applied.filter(c => c.metric !== target);
+    const error = validate(conditions); if (error) return explain(error);
+    return {status:'ready', order:null, ignored:[target], keepOrder:true, conditions:conditions.map(c => ({...c})), messages:['草案已更新，其他已执行条件沿用。请核对后执行。'], model:modelName};
+  }
+
+  if (!contextMarker.test(normalized) && !hasAddVerb) {
+    if (!hasApplied || !followUpHint.test(normalized)) return null;
+    return resolveCompoundFollowUp(text, applied, currency);
+  }
   if (text.length > 300) return explain('请把本次调整缩短到 300 字以内。');
   if (tradeRequest(normalized)) return explain('产品只核对历史条件。请移除买卖建议或收益预测，再调整阈值。','blocked');
-  if (!Array.isArray(applied) || !applied.length || applied.some(c => !c || typeof c !== 'object') || validate(applied)) {
+  if (!hasApplied) {
     return explain('先确认并执行一组完整条件，再说明想调整的指标和新阈值。');
   }
 
-  if(add||remove){
-    let conditions,order=null;
-    if(add){
-      const parsed=parseIntent(add[1],undefined,undefined,currency);
-      if(parsed.status!=='ready'||!parsed.conditions.length)return explain('新增条件需要一个明确指标和阈值。请先写出完整条件。');
-      order=parsed.order;
-      conditions=[...applied,...parsed.conditions];
-      if(conditions.length>8)return explain('最多同时检查 8 项条件。');
-    }else{
-      const names={市盈率:'pe',估值:'pe',波动率:'vol',年化波动率:'vol',营收同比:'growth',每股收益:'eps',基本每股盈余:'eps',股息率:'divYield',市净率:'pb',行业:'industry','20日涨跌幅':'periodReturn',收盘价:'close',股价:'close',当日涨跌幅:'dayReturn',单日涨跌幅:'dayReturn'};
-      const target=names[remove[1]];
-      if(!target||applied.filter(c=>c.metric===target).length!==1)return explain('无法唯一确定要移除的规则，请在条件卡上选择。');
-      conditions=applied.filter(c=>c.metric!==target);
-    }
-    const error=validate(conditions);if(error)return explain(error);
-    return {status:'ready',order,conditions:conditions.map(c=>({...c})),messages:['草案已更新，其他已执行条件沿用。请核对后执行。'],model:modelName};
-  }
   const clauses = normalized.split(/[，,。；;！!？?]|并且|同时|并将|并把/)
     .filter(clause => clause && !keepClause.test(clause));
-  if (clauses.length !== 1) return explain('请一次调整一条已有条件，例如“把波动率上限放宽到50%，其他条件不变”。');
-  const parsed = clauses[0].match(commandPattern);
-  if (!parsed) return explain('请明确指标、调整动作和目标值，例如“把市盈率上限收紧到20倍”。');
-  const [, name, boundary, verb, numeric, specifiedUnit] = parsed;
-  const metric = name==='收盘价'?'close':name==='当日涨跌幅'?'dayReturn':name==='市净率'?'pb':name==='股息率'?'divYield':/盈余|每股收益|EPS/i.test(name)?'eps':name.includes('涨跌幅')?'periodReturn':name.includes('营收')?'growth':name.includes('波动')?'vol':'pe';
-  const target = metrics[metric];
-  if (specifiedUnit && specifiedUnit !== target.unit) return explain(target.label + '请使用单位“' + target.unit + '”。');
-  const indexes = applied.map((rule, i) => ({rule, i})).filter(({rule}) => rule.metric === metric);
-  if (!indexes.length) return explain('上次已执行条件里没有' + target.short + '。请新增该条件，或重新输入完整策略。');
-  const matches = boundary && boundMatches[boundary]
-    ? indexes.filter(({rule}) => boundMatches[boundary].includes(rule.op))
-    : indexes;
-  if (!matches.length) return explain('没有找到指定的' + target.short + boundary + '，请核对已执行条件的比较方向。');
-  if (matches.length > 1) return explain('上次策略有多条' + target.short + '条件。请明确上限或下限；同侧有多条时请在条件编辑器中选择。');
-  const {rule, i} = matches[0];
-  const value = Number(numeric);
-  if(target.unit==='%'&&!specifiedUnit&&value!==0&&Math.abs(value)<1)return explain('目标值未写百分号。请明确写为 '+value+'% 或 '+Number((value*100).toPrecision(15))+'%。');
-  if (value === rule.value) return explain(target.short + '已经是这个阈值，请给出不同的目标值。');
-  const upperBound = boundMatches.上限.includes(rule.op);
-  const direction = rule.op === 'eq' ? '平移' : (value > rule.value) === upperBound ? '放宽' : '收紧';
-  const intent = /放宽|放松/.test(verb) ? '放宽' : /收紧|收窄/.test(verb) ? '收紧' : null;
-  const previous = operators[rule.op].symbol + ' ' + rule.value + target.unit;
-  if (intent && intent !== direction) {
-    return explain('当前' + target.short + '条件为 ' + previous + '，改为 ' + value + target.unit +
-      ' 会' + direction + '条件。请核对调整方向和目标值。');
-  }
-  if ((/调高|提高|上调/.test(verb) && value < rule.value) || (/调低|降低|下调/.test(verb) && value > rule.value)) {
-    return explain('当前阈值为 ' + rule.value + target.unit + '，目标值与所述调整方向相反，请核对。');
+  if (clauses.length === 1 && commandPattern.test(clauses[0])) {
+    const parsed = clauses[0].match(commandPattern);
+    const [, name, boundary, verb, numeric, specifiedUnit] = parsed;
+    const metric = name==='收盘价'?'close':name==='当日涨跌幅'?'dayReturn':name==='市净率'?'pb':name==='股息率'?'divYield':/盈余|每股收益|EPS/i.test(name)?'eps':name.includes('涨跌幅')?'periodReturn':name.includes('营收')?'growth':name.includes('波动')?'vol':'pe';
+    const target = metrics[metric];
+    if (specifiedUnit && specifiedUnit !== target.unit) return explain(target.label + '请使用单位“' + target.unit + '”。');
+    const indexes = applied.map((rule, i) => ({rule, i})).filter(({rule}) => rule.metric === metric);
+    if (!indexes.length) return explain('上次已执行条件里没有' + target.short + '。请新增该条件，或重新输入完整策略。');
+    const matches = boundary && boundMatches[boundary]
+      ? indexes.filter(({rule}) => boundMatches[boundary].includes(rule.op))
+      : indexes;
+    if (!matches.length) return explain('没有找到指定的' + target.short + boundary + '，请核对已执行条件的比较方向。');
+    if (matches.length > 1) return explain('上次策略有多条' + target.short + '条件。请明确上限或下限；同侧有多条时请在条件编辑器中选择。');
+    const {rule, i} = matches[0];
+    const value = Number(numeric);
+    if(target.unit==='%'&&!specifiedUnit&&value!==0&&Math.abs(value)<1)return explain('目标值未写百分号。请明确写为 '+value+'% 或 '+Number((value*100).toPrecision(15))+'%。');
+    if (value === rule.value) return explain(target.short + '已经是这个阈值，请给出不同的目标值。');
+    const upperBound = boundMatches.上限.includes(rule.op);
+    const direction = rule.op === 'eq' ? '平移' : (value > rule.value) === upperBound ? '放宽' : '收紧';
+    const intent = /放宽|放松/.test(verb) ? '放宽' : /收紧|收窄/.test(verb) ? '收紧' : null;
+    const previous = operators[rule.op].symbol + ' ' + rule.value + target.unit;
+    if (intent && intent !== direction) {
+      return explain('当前' + target.short + '条件为 ' + previous + '，改为 ' + value + target.unit +
+        ' 会' + direction + '条件。请核对调整方向和目标值。');
+    }
+    if ((/调高|提高|上调/.test(verb) && value < rule.value) || (/调低|降低|下调/.test(verb) && value > rule.value)) {
+      return explain('当前阈值为 ' + rule.value + target.unit + '，目标值与所述调整方向相反，请核对。');
+    }
+
+    const conditions = applied.map(c => ({...c}));
+    conditions[i] = {...rule, value, source:'explicit', evidence:text.trim()};
+    const error = validate(conditions);
+    if (error) return explain(error);
+    const summary = target.short + ' ' + previous + ' 调整为 ' + operators[rule.op].symbol + ' ' +
+      value + target.unit + '（' + direction + '）。' + (conditions.length > 1 ? '其余 ' + (conditions.length - 1) + ' 条沿用上次执行条件。' : '') + '请核对后执行。';
+    return {status:'ready', conditions, keepOrder:true, messages:[summary], model:modelName};
   }
 
-  const conditions = applied.map(c => ({...c}));
-  conditions[i] = {...rule, value, source:'explicit', evidence:text.trim()};
-  const error = validate(conditions);
-  if (error) return explain(error);
-  const summary = target.short + ' ' + previous + ' 调整为 ' + operators[rule.op].symbol + ' ' +
-    value + target.unit + '（' + direction + '）。' + (conditions.length > 1 ? '其余 ' + (conditions.length - 1) + ' 条沿用上次执行条件。' : '') + '请核对后执行。';
-  return {status:'ready', conditions, messages:[summary], model:modelName};
+  if (hasAddVerb || followUpHint.test(normalized)) {
+    const resolved = resolveCompoundFollowUp(text, applied, currency);
+    if (resolved) return resolved;
+  }
+  if (clauses.length !== 1) return explain('请一次调整一条已有条件，例如“把波动率上限放宽到50%，其他条件不变”。');
+  return explain('请明确指标、调整动作和目标值，例如“把市盈率上限收紧到20倍”。');
 }
