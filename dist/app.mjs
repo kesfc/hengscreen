@@ -702,27 +702,31 @@ function showEvidence(r){
     finally{button.disabled=false;}
   };
 };
-function restoreRulesToDraft(rules, label, snapshot, order=null) {
+function savedDescription(rules, retainMissing) {
+  const preferences=retainMissing.filter(m=>allowed.includes(m)&&!rules.some(c=>c.metric===m&&c.allowMissing));
+  return [...rules.map(describe),...preferences.map(m=>metrics[m].short+'缺失的也要保留')].join('，');
+}
+function restoreRulesToDraft({rules, name:label, snapshot, order, retainMissing}) {
   draftOrder=order&&allowed.includes(order.metric)&&[1,-1].includes(order.dir)?{metric:order.metric,dir:order.dir}:null;
   allowFullPool=false;hardBlocked=false;otherIssues=false;otherIssueText='';
-  draftRetainMissing=[...new Set(rules.filter(c=>c.allowMissing).map(c=>c.metric))];ambiguousFollowUp=null;
+  draftRetainMissing=retainMissing.filter(m=>allowed.includes(m));ambiguousFollowUp=null;
   transferredQuery=null;confirmedProfitHandoff=null;currencyAccepted=false;
   draft=rules.map(c=>({...c,source:c.allowMissing?'confirmed':'manual',evidence:label}));
-  parsedText=rules.map(describe).concat(draftOrder?[metrics[draftOrder.metric].short+(draftOrder.dir===-1?'升序':'降序')]:[]).join('，');$('query').value=parsedText;
+  parsedText=[savedDescription(rules,draftRetainMissing)].concat(draftOrder?[metrics[draftOrder.metric].short+(draftOrder.dir===-1?'升序':'降序')]:[]).join('，');$('query').value=parsedText;
   blocking=false;offerFinancialMarket=false;growthProposal=null;choiceQueue=[];profitQuestion=false;needsAcknowledgment=false;
   pendingMessage='已载入「'+label+'」；保存时的快照为 '+snapshot+(draftOrder?'':'，默认顺序')+'，本次将按 '+data.researchAsOf+' 的研究快照执行。';
-  $('modal').close();renderCards();$('cards').scrollIntoView({block:'center'});
+  refreshBlocking();$('modal').close();renderCards();$('cards').scrollIntoView({block:'center'});
 }
 function shelf(message=''){
   let entries;
   try{entries=readStrategies(localStorage).filter(s=>(s.market??'tw')===market);}
   catch{openModal('我的策略','<p>浏览器未开放本地存储。你仍然可以在本页筛选和比较股票。</p>','策略管理');return;}
-  const cards=entries.map((s,i)=>'<article class="saved"><strong>'+esc(s.name)+'</strong><p>'+esc(s.rules.map(describe).join('，'))+(s.order?' · '+esc(orderLabel(s.order)):' · 默认顺序')+'</p><small>保存时的快照 '+esc(s.snapshot)+'</small><div class="saved-actions"><button class="outline" data-restore="'+i+'">载入草案</button><button class="link danger" data-delete-strategy="'+i+'">删除</button></div></article>').join('');
-  openModal('我的策略','<p>'+esc(message||'策略保存在当前浏览器，仅记录名称、筛选条件与快照日期。')+'</p>'+(cards||'<p>还没有保存的策略。执行一次筛选后，在结果旁点击「保存策略」。</p>'),'策略管理');
+  const cards=entries.map((s,i)=>'<article class="saved"><strong>'+esc(s.name)+'</strong><p>'+esc(savedDescription(s.rules,s.retainMissing))+(s.order?' · '+esc(orderLabel(s.order)):' · 默认顺序')+'</p><small>保存时的快照 '+esc(s.snapshot)+'</small><div class="saved-actions"><button class="outline" data-restore="'+i+'">载入草案</button><button class="link danger" data-delete-strategy="'+i+'">删除</button></div></article>').join('');
+  openModal('我的策略','<p>'+esc(message||'载入已保存的策略，可以继续调整条件和缺数口径。')+'</p>'+(cards||'<p>还没有保存的策略。执行一次筛选后，在结果旁点击「保存策略」。</p>'),'策略管理');
   for(const b of $('modalBody').querySelectorAll('[data-restore]')){
     b.onclick=()=>{
       const s=entries[Number(b.dataset.restore)];
-      restoreRulesToDraft(s.rules, s.name, s.snapshot,s.order);
+      restoreRulesToDraft(s);
     };
   }
   for(const b of $('modalBody').querySelectorAll('[data-delete-strategy]')){
@@ -736,11 +740,11 @@ function shelf(message=''){
 $('library').onclick=()=>{if(data)shelf();else openModal('我的策略','<p>请先加载股票快照。</p>','策略管理');};
 $('save').onclick=()=>{
   if(!hasRun)return;
-  openModal('保存已执行策略','<p>'+esc(applied.map(describe).join('，'))+(sortKey?' · '+esc(orderLabel({metric:sortKey,dir:sortDir})):' · 默认顺序')+'</p><form id="saveForm"><label for="strategyName">策略名称</label><input required maxlength="60" id="strategyName" placeholder="'+(isCN?'例如：低波动正收益':'例如：低估值与低波动')+'"><p class="note">将本次已执行的条件保存在此浏览器。</p><button class="primary">保存到我的策略</button><p id="saveError" role="alert"></p></form>','策略管理');
+  openModal('保存已执行策略','<p>'+esc(savedDescription(applied,appliedRetainMissing))+(sortKey?' · '+esc(orderLabel({metric:sortKey,dir:sortDir})):' · 默认顺序')+'</p><form id="saveForm"><label for="strategyName">策略名称</label><input required maxlength="60" id="strategyName" placeholder="'+(isCN?'例如：低波动正收益':'例如：低估值与低波动')+'"><p class="note">将本次已执行的条件保存在此浏览器。</p><button class="primary">保存到我的策略</button><p id="saveError" role="alert"></p></form>','策略管理');
   $('strategyName').focus();
   $('saveForm').onsubmit=e=>{
     e.preventDefault();
-    try{storeStrategy(localStorage,$('strategyName').value,data.researchAsOf,applied,undefined,market,sortKey?{metric:sortKey,dir:sortDir}:null);shelf('策略已保存，可在本浏览器再次载入。');}
+    try{storeStrategy(localStorage,$('strategyName').value,data.researchAsOf,applied,undefined,market,sortKey?{metric:sortKey,dir:sortDir}:null,appliedRetainMissing);shelf('策略已保存，可在本浏览器再次载入。');}
     catch(error){$('saveError').textContent=error.name==='Error'?error.message:'本地存储不可用，保存未完成。';}
   };
 };
@@ -749,7 +753,7 @@ function monitorShelf(message=''){
   let entries;
   try{entries=readMonitors(localStorage).filter(m=>(m.market??'tw')===market);}
   catch{openModal('监控任务','<p>浏览器未开放本地存储，无法读取或保存监控任务。</p>','监控任务');return;}
-  const cards=entries.map((m,i)=>'<article class="saved"><div class="saved-head"><strong>'+esc(m.name)+'</strong><span class="badge-inline">'+esc(triggerLabels[m.trigger]||m.trigger)+'</span></div><p>'+esc(m.rules.map(describe).join(' 且 '))+'</p><small>基线快照 '+esc(m.snapshot)+' · 基线入选 '+m.baselineCount+' 只</small><div class="saved-actions"><button class="outline" data-check-monitor="'+i+'">复核变动</button><button class="outline" data-restore-monitor="'+i+'">载入草案</button><button class="link danger" data-delete-monitor="'+i+'">删除</button></div><div class="monitor-check" data-check-out="'+i+'" role="status"></div></article>').join('');
+  const cards=entries.map((m,i)=>'<article class="saved"><div class="saved-head"><strong>'+esc(m.name)+'</strong><span class="badge-inline">'+esc(triggerLabels[m.trigger]||m.trigger)+'</span></div><p>'+esc(savedDescription(m.rules,m.retainMissing))+'</p><small>基线快照 '+esc(m.snapshot)+' · 基线入选 '+m.baselineCount+' 只</small><div class="saved-actions"><button class="outline" data-check-monitor="'+i+'">复核变动</button><button class="outline" data-restore-monitor="'+i+'">载入草案</button><button class="link danger" data-delete-monitor="'+i+'">删除</button></div><div class="monitor-check" data-check-out="'+i+'" role="status"></div></article>').join('');
   openModal('监控任务','<p>'+esc(message||'监控任务保存在当前浏览器，记录筛选规则与基线入选名单。因公开演示采用固定历史快照，本页不发送后台实时推送；更新快照后可点击「复核变动」核对新进与移出标的。')+'</p>'+(cards||'<p>还没有监控任务。执行一次筛选后，在结果旁点击「转为监控」。</p>'),'监控任务');
   for(const b of $('modalBody').querySelectorAll('[data-check-monitor]')){
     b.onclick=()=>{
@@ -768,7 +772,7 @@ function monitorShelf(message=''){
   for(const b of $('modalBody').querySelectorAll('[data-restore-monitor]')){
     b.onclick=()=>{
       const m=entries[Number(b.dataset.restoreMonitor)];
-      restoreRulesToDraft(m.rules, m.name, m.snapshot);
+      restoreRulesToDraft(m);
     };
   }
   for(const b of $('modalBody').querySelectorAll('[data-delete-monitor]')){
@@ -784,12 +788,12 @@ $('monitor').onclick=()=>{
   if(!hasRun)return;
   const passCodes=results.filter(r=>r.state==='pass').map(r=>r.stock.code);
   const suggestedName=applied.map(describe).join(' / ').slice(0,40);
-  openModal('转为监控任务','<p>'+esc(applied.map(describe).join(' 且 '))+'</p><p class="note">基线快照 '+esc(data.researchAsOf)+' · 当前入选 '+passCodes.length+' 只</p><form id="monitorForm"><label for="monitorName">任务名称</label><input required maxlength="60" id="monitorName" value="'+esc(suggestedName)+'"><label for="monitorTrigger">触发口径</label><select id="monitorTrigger"><option value="membership">名单进出变动（新进或移出均提示）</option><option value="entered">仅监控新入选标的</option><option value="exited">仅监控移出名单标的</option></select><p class="note">仅保存在当前浏览器，用于后续快照比对，不发送后台实时推送。</p><button class="primary">创建监控任务</button><p id="monitorError" role="alert"></p></form>','监控任务');
+  openModal('转为监控任务','<p>'+esc(savedDescription(applied,appliedRetainMissing))+'</p><p class="note">基线快照 '+esc(data.researchAsOf)+' · 当前入选 '+passCodes.length+' 只</p><form id="monitorForm"><label for="monitorName">任务名称</label><input required maxlength="60" id="monitorName" value="'+esc(suggestedName)+'"><label for="monitorTrigger">触发口径</label><select id="monitorTrigger"><option value="membership">名单进出变动（新进或移出均提示）</option><option value="entered">仅监控新入选标的</option><option value="exited">仅监控移出名单标的</option></select><p class="note">仅保存在当前浏览器，用于后续快照比对，不发送后台实时推送。</p><button class="primary">创建监控任务</button><p id="monitorError" role="alert"></p></form>','监控任务');
   $('monitorName').focus();$('monitorName').select();
   $('monitorForm').onsubmit=e=>{
     e.preventDefault();
     try{
-      storeMonitor(localStorage,$('monitorName').value,data.researchAsOf,applied,passCodes,{market,trigger:$('monitorTrigger').value});
+      storeMonitor(localStorage,$('monitorName').value,data.researchAsOf,applied,passCodes,{market,trigger:$('monitorTrigger').value,retainMissing:appliedRetainMissing});
       monitorShelf('监控任务已创建，可随时点击「复核变动」核对新进与移出标的。');
     }catch(error){$('monitorError').textContent=error.name==='Error'?error.message:'本地存储不可用，创建未完成。';}
   };

@@ -35,10 +35,35 @@ async function verifyDraftEdits(page, stocks) {
     [/缺市盈率时直接放行/,inclusive,0],
     [/取消市盈率门槛/,under30,1],
   ];
-  for(const route of ['add','add after run','replace metric','single sentence']){
+  const savedRoutes=['我的策略','监控任务'];
+  async function saveBoth(name){
+    for(const [button,input,form] of [['save','strategyName','saveForm'],['monitor','monitorName','monitorForm']]){
+      await el(button).click();await el(input).fill(name);
+      await el(form).getByRole('button').click();await el('close').click();
+    }
+  }
+  async function restore(route,name){
+    const strategy=route==='我的策略';
+    await el(strategy?'library':'monitors').click();
+    const entry=page.locator('#modalBody article').filter({has:page.getByText(name,{exact:true})});
+    await entry.locator(strategy?'[data-restore]':'[data-restore-monitor]').click();
+  }
+  await fresh();
+  await enter(retention);await el('run').click();
+  // Saving must capture the executed strategy even with a different unexecuted draft.
+  await enter('收盘价大于60元');
+  await saveBoth('保留缺市盈率');
+  for(const route of ['add','add after run','replace metric','single sentence',...savedRoutes]){
     for(const [option,expected,unknown] of options){
       await fresh();
-      if(route==='single sentence'){
+      if(savedRoutes.includes(route)){
+        await restore(route,'保留缺市盈率');
+        assert.match(await el('query').inputValue(),/市盈率缺失的也要保留/);
+        assert.match(await el('preview').innerText(),/含 171 只市盈率缺失/);
+        await el('run').click();
+        assert.deepEqual(await csvCodes(),under30.map(s=>s.code));
+        await el('addRule').click();
+      }else if(route==='single sentence'){
         await enter(retention+'，市盈率不超过25倍');
       }else if(route==='replace metric'){
         await enter('市净率不超过25倍，'+retention);
@@ -59,6 +84,41 @@ async function verifyDraftEdits(page, stocks) {
       if(expected===inclusive)assert.match(await el('summary').innerText(),/含 171 只市盈率缺失/);
       assert.deepEqual(await csvCodes(),expected.map(s=>s.code),route);
     }
+  }
+  // Pre-upgrade records only stored per-card approvals. Exercise both legacy shapes.
+  await fresh();
+  await enter('收盘价低于30元');await el('run').click();
+  await saveBoth('旧版仅价格');
+  await enter(retention+'，市盈率不超过25倍');
+  await page.getByRole('button',{name:/缺市盈率时直接放行/}).click();
+  await el('run').click();await saveBoth('旧版已放行');
+  for(const route of savedRoutes){
+    await fresh();await restore(route,'旧版已放行');
+    assert.ok(await el('run').isEnabled());
+    await el('run').click();assert.deepEqual(await csvCodes(),inclusive.map(s=>s.code));
+  }
+  const legacyCount=await page.evaluate(()=>{
+    let changed=0;
+    for(const key of Object.keys(localStorage)){
+      if(!key.startsWith('hengscreen.strategy.v1.')&&!key.startsWith('hengscreen.monitor.v1.'))continue;
+      const entry=JSON.parse(localStorage.getItem(key));
+      if(entry.name.startsWith('旧版')){
+        if(!Array.isArray(entry.retainMissing))throw Error('Missing preference field in new record');
+        delete entry.retainMissing;
+        changed++;
+        localStorage.setItem(key,JSON.stringify(entry));
+      }
+    }
+    return changed;
+  });
+  assert.equal(legacyCount,4);
+  for(const route of savedRoutes){
+    await fresh();await restore(route,'旧版已放行');
+    assert.ok(await el('run').isEnabled());
+    await el('run').click();assert.deepEqual(await csvCodes(),inclusive.map(s=>s.code));
+    await fresh();await restore(route,'旧版仅价格');
+    await el('addRule').click();assert.ok(await el('run').isEnabled());
+    await el('run').click();assert.deepEqual(await csvCodes(),matching.map(s=>s.code));
   }
   await fresh();
   await enter(retention);await el('run').click();
@@ -133,5 +193,5 @@ try{
   await el('marketCN').click();await el('workspace').waitFor();await enter('收盘价严格小于10元');
   await el('run').click();assert.equal(await p.locator('[data-tab=pass]').innerText(),'入选 1930');
   await verifyDraftEdits(p,snap.stocks);
-  assert.deepEqual(errors,[]);console.log('PASS: 466 codes in independent PE order, CSV, monitor create/reload/check/delete, four-stock comparison, decimal units, follow-up, single-stock details, strict boundary, all missing-policy branches and full-pool sorts.');
+  assert.deepEqual(errors,[]);console.log('PASS: 466 codes in independent PE order, CSV, monitor create/reload/check/delete, four-stock comparison, decimal units, follow-up, single-stock details, strict boundary, missing-policy branches, saved strategy and monitor preferences, legacy records and full-pool sorts.');
 }finally{await browser.close();}
