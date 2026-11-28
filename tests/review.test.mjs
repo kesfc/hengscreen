@@ -1,8 +1,10 @@
+import {industries} from '../dist/industries.mjs';
+import {parseAShare} from '../dist/ashare.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {parseIntent,parseFollowUp} from '../dist/nlp.mjs';
-import {screen,usableValue} from '../dist/engine.mjs';
+import {describeRule,parseIntent,parseFollowUp} from '../dist/nlp.mjs';
+import {metrics,screen,usableValue} from '../dist/engine.mjs';
 import {prepareUniverse} from '../dist/universe.mjs';
 import {verifyValuation} from '../dist/exchange.mjs';
 import {fetchFuyaoQuote} from '../scripts/fuyao-quote.mjs';
@@ -247,4 +249,31 @@ test('同句组合增删条件、继承缺数冲突、多指标撤销与取消�
  assert.equal(dualVol.status,'clarify');
  assert.equal(dualVol.choices.length,1);
  assert.deepEqual(dualVol.missingConflicts,['pe']);
+});
+
+test('编辑器回填条件重解析保留指标、边界、行业和逐卡缺数口径',()=>{
+  function roundTrip(rule){
+    const query=describeRule(rule);
+    const result=parseIntent(query);
+    assert.equal(result.status,'ready',query);
+    assert.equal(result.conditions.length,1,query);
+    const {source,evidence,...parsed}=result.conditions[0];
+    assert.deepEqual(parsed,rule,query);
+  }
+  for(const metric of Object.keys(metrics).filter(m=>!['industry','lastPrice'].includes(m))){
+    for(const op of ['lt','lte','eq','gte','gt']){
+      for(const policy of [{},{allowMissing:true}])roundTrip({metric,op,value:2.75,...policy});
+    }
+  }
+  for(const code of Object.keys(industries)){
+    for(const op of ['eq','neq'])roundTrip({metric:'industry',op,value:Number(code)});
+  }
+  const ordered=parseIntent('营收同比 ≥ -2.5%，市盈率 ≤ 25倍（缺数放行），市盈率升序');
+  assert.equal(ordered.status,'ready');
+  assert.deepEqual(ordered.order,{metric:'pe',dir:-1});
+  assert.deepEqual(ordered.conditions.map(c=>[c.metric,c.value,!!c.allowMissing]),[['growth',-2.5,false],['pe',25,true]]);
+  for(const q of ['只要市盈率缺失的','市盈率 ≤ 25%（缺数放行）','市盈率 ≤ 25倍（缺数放行），市盈率大于50倍']){
+    assert.equal(parseIntent(q).status,'clarify',q);
+  }
+  assert.equal(parseAShare('收盘价 < 30元，市盈率 ≤ 25倍（缺数放行）').status,'clarify');
 });

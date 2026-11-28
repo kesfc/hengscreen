@@ -97,6 +97,34 @@ async function verifyDraftEdits(page, stocks) {
     assert.ok(await el('run').isEnabled());
     await el('run').click();assert.deepEqual(await csvCodes(),inclusive.map(s=>s.code));
   }
+  const inclusive29=inclusive.filter(s=>price(s)<29);
+  const peOnly=stocks.filter(s=>meetsLimit(s)||lacksPe(s));
+  assert.equal(inclusive29.length,367);assert.equal(peOnly.length,892);
+  await fresh();
+  await enter('市盈率不超过25倍，市盈率缺失的也要保留');
+  await page.getByRole('button',{name:/缺市盈率时直接放行/}).click();
+  await el('run').click();await saveBoth('单卡重解析');
+  for(const route of savedRoutes){
+    for(const [name,limit,expected] of [
+      ['旧版已放行',30,inclusive],['旧版已放行',29,inclusive29],['单卡重解析',null,peOnly],
+    ]){
+      await fresh();await restore(route,name);
+      if(limit===29){
+        const text=await el('query').inputValue();
+        assert.ok(text.includes('30元'));
+        await el('query').fill(text.replace('30元','29元'));
+      }
+      await el('parse').click();
+      assert.ok(await el('run').isEnabled(),route+' '+name);
+      assert.equal(await page.locator('#cards .card').count(),limit===null?1:2);
+      const peCard=page.locator('#cards .card').filter({has:page.locator('option[value=pe]:checked')});
+      assert.equal(await peCard.locator('[data-field=value]').inputValue(),'25');
+      assert.match(await peCard.innerText(),/缺数放行/);
+      await el('run').click();
+      assert.equal(await page.locator('[data-tab=unknown]').innerText(),'待核验 0');
+      assert.deepEqual(await csvCodes(),expected.map(s=>s.code));
+    }
+  }
   const legacyCount=await page.evaluate(()=>{
     let changed=0;
     for(const key of Object.keys(localStorage)){
@@ -193,5 +221,5 @@ try{
   await el('marketCN').click();await el('workspace').waitFor();await enter('收盘价严格小于10元');
   await el('run').click();assert.equal(await p.locator('[data-tab=pass]').innerText(),'入选 1930');
   await verifyDraftEdits(p,snap.stocks);
-  assert.deepEqual(errors,[]);console.log('PASS: 466 codes in independent PE order, CSV, monitor create/reload/check/delete, four-stock comparison, decimal units, follow-up, single-stock details, strict boundary, missing-policy branches, saved strategy and monitor preferences, legacy records and full-pool sorts.');
+  assert.deepEqual(errors,[]);console.log('PASS: 466 codes in independent PE order, CSV, monitor create/reload/check/delete, four-stock comparison, decimal units, follow-up, single-stock details, strict boundary, missing-policy branches, saved strategy and monitor preferences, legacy records, restored text reparse (384/367/892), and full-pool sorts.');
 }finally{await browser.close();}

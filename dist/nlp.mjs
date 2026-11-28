@@ -1,9 +1,42 @@
-import {industryRule,mentionsIndustry,splitIndustryScope} from './industries.mjs';
+import {industries,industryRule,mentionsIndustry,splitIndustryScope} from './industries.mjs';
 import model from './intent-model.mjs';
 import {classify} from './intent-features.mjs';
 import {validate, metrics, operators} from './engine.mjs';
 
 export const modelName = '本地中文意图模型 · TF-IDF / KNN';
+const missingApproval='（缺数放行）';
+export function describeRule(c) {
+  const condition=c.metric==='industry'
+    ?(c.op==='eq'?'保留':'排除')+industries[c.value]
+    :metrics[c.metric].short+' '+operators[c.op].symbol+' '+c.value+metrics[c.metric].unit;
+  return condition+(c.allowMissing?missingApproval:'');
+}
+
+// Accept only a complete editor clause. Unrecognised qualifiers still go through intent clarification.
+const editorMetrics=new Map(Object.entries(metrics).map(([key,m])=>[m.short.replace(/\s/g,''),key]));
+const editorOperators=new Map(Object.entries(operators).map(([key,o])=>[o.symbol,key]));
+function readEditorRule(evidence) {
+  const compact=evidence.normalize('NFKC').replace(/\s/g,'');
+  const suffix=missingApproval.normalize('NFKC');
+  const allowMissing=compact.endsWith(suffix);
+  const bound=allowMissing?compact.slice(0,-suffix.length):compact;
+  const match=bound.match(/^([^<>=≤≥]+)([<>=≤≥])([-+]?(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?)(元|倍|%)$/i);
+  let rule;
+  if(match){
+    const metric=editorMetrics.get(match[1]);
+    if(!metric||metrics[metric].unit!==match[4])return null;
+    rule={metric,op:editorOperators.get(match[2]),value:Number(match[3])};
+  }else{
+    // Preserve the exchange's own industry spelling, including punctuation and Chinese numerals.
+    if(!/^(?:保留|排除)/.test(bound))return null;
+    const name=bound.slice(2);
+    const entry=Object.entries(industries).find(([,label])=>label.normalize('NFKC')===name);
+    if(!entry)return null;
+    rule={metric:'industry',op:bound.startsWith('保留')?'eq':'neq',value:Number(entry[0])};
+  }
+  return {...rule,source:'explicit',evidence,...(allowMissing?{allowMissing:true}:{})};
+}
+
 const metricNames = {pe: '市盈率', vol: '20 日年化波动率', growth:'单月营收同比', eps:'基本每股盈余', periodReturn:'20 日涨跌幅', close:'收盘价', dayReturn:'当日涨跌幅', pb:'市净率', divYield:'历史股息率'};
 const metricAliases = {pe: /市盈率|市盈倍数|本益比|\bp\s*\/?\s*e\b|估值/i, vol: /波动/};
 const traditional = Object.fromEntries(Array.from('價穩漲跌動選個於過與買賣獲薦裡處營縮較數業勢風險資產請暫篩為臺萬億').map(
@@ -195,10 +228,11 @@ export function parseIntent(text, defaults = {pe:25, vol:30}, classifier = class
     messages.push('请把本次筛选意图缩短到 300 字以内。');
     return finish('clarify');
   }
-  const normalized = normalize(text.trim())
+  const normalizePhrase = phrase => normalize(phrase)
     .replace(/(营收|营业收入)(?:较|比|相对)(?:上年|去年)(?:同月|同期)/g,'营收同比')
     .replace(/(?:营收|营业收入)年增率/g,'营收同比')
     .replace(/(\d)\s*块(?:钱)?/g,'$1元').replace(/也(?=不高于|不低于)/g,'且');
+  const normalized=normalizePhrase(text.trim());
   if (!tradeRequest(normalized) && /不(?:在|介于|落在)|(?:以|之|区间)外|区间之外|(?:不含|排除|剔除|不要|不能)(?:介于|落在|处于)|不是越|并非越/.test(normalized)) {
     messages.push('这句话含有区间外或否定偏好。请分开描述希望保留的单侧条件。');
     return finish('clarify');
@@ -225,19 +259,30 @@ export function parseIntent(text, defaults = {pe:25, vol:30}, classifier = class
     return finish('clarify');
   }
   let previousMetric = null;
-  const segmented = normalized
-    .replace(multiIgnorePattern,'$1$2，$1$3')
-    .replace(/(高成长)(?=低估值|便宜)/g,'$1，').replace(/(便宜点?)(?=能分红)/g,'$1，')
-    .replace(/(便宜)(?:又|也)(?:要)?贵/g,'低估值，高估值').replace(/(低波动)又要(高波动)/g,'$1，$2')
-    .replace(/(?:介于|在)\s*([-+]?\d+(?:\.\d+)?(?:倍|元|%)?)\s*(?:和|与)\s*([-+]?\d+(?:\.\d+)?(?:倍|元|%)?)\s*之间/g, '$1至$2')
-    .replace(/(便宜|估值合理|估值低|低估值|不贵)(?:又|也)?(?=(?:走势|波动|稳|起伏))/g, '$1，')
-    .replace(/(平稳|稳健|走势稳|低波动)(?:又|也)?(?=(?:估值|便宜|便宜点|市盈率))/g, '$1，')
-    .replace(/(低市盈率|高市盈率|低本益比|高本益比)\s*(?=高?波动|低波动|走势)/g,'$1，');
-  const clauses = segmented.split(/[，,；;、。！？!?\n]|并且|而且|同时|以及|并满足|且|(?<!以)及(?!以)|和|但是|但|又(?=[^\d]*估值|便宜|市盈率|本益比|稳|波动|走势)/u)
-    .map(x => x.trim()).filter(Boolean).flatMap(splitIndustryScope);
+  const clauses=text.split(/[，,；;。！？!?\n]/u).flatMap(part=>{
+    const raw=part.trim();
+    if(readEditorRule(raw))return [raw];
+    const segmented=normalizePhrase(raw)
+      .replace(multiIgnorePattern,'$1$2，$1$3')
+      .replace(/(高成长)(?=低估值|便宜)/g,'$1，').replace(/(便宜点?)(?=能分红)/g,'$1，')
+      .replace(/(便宜)(?:又|也)(?:要)?贵/g,'低估值，高估值').replace(/(低波动)又要(高波动)/g,'$1，$2')
+      .replace(/(?:介于|在)\s*([-+]?\d+(?:\.\d+)?(?:倍|元|%)?)\s*(?:和|与)\s*([-+]?\d+(?:\.\d+)?(?:倍|元|%)?)\s*之间/g, '$1至$2')
+      .replace(/(便宜|估值合理|估值低|低估值|不贵)(?:又|也)?(?=(?:走势|波动|稳|起伏))/g, '$1，')
+      .replace(/(平稳|稳健|走势稳|低波动)(?:又|也)?(?=(?:估值|便宜|便宜点|市盈率))/g, '$1，')
+      .replace(/(低市盈率|高市盈率|低本益比|高本益比)\s*(?=高?波动|低波动|走势)/g,'$1，');
+    return segmented.split(/[，,；;、。！？!?\n]|并且|而且|同时|以及|并满足|且|(?<!以)及(?!以)|和|但是|但|又(?=[^\d]*估值|便宜|市盈率|本益比|稳|波动|走势)/u)
+      .map(x => x.trim()).filter(Boolean).flatMap(splitIndustryScope);
+  });
   const profitPhrase=/^(?:我)?(?:想要|想找|想选|想看|帮我找|找|筛选)?(?:一些|那种)?(?:能)?[赚挣](?:钱|到钱)(?:的)?(?:股票|公司|票)?$/;
   const sortable={市盈率:'pe',本益比:'pe',PE:'pe',收盘价:'close',股价:'close',波动率:'vol',年化波动率:'vol',当日涨跌幅:'dayReturn','20日涨跌幅':'periodReturn',营收同比:'growth',股息率:'divYield',市净率:'pb'};
   for (const evidence of clauses) {
+    const formatted=readEditorRule(evidence);
+    if(formatted){
+      conditions.push(formatted);
+      if(formatted.allowMissing)retainMissing.push(formatted.metric);
+      previousMetric=formatted.metric;
+      continue;
+    }
     const compact = evidence.replace(/\s+/g, '');
     const ignoredMatch = compact.match(ignoreMetricCapture) ?? compact.match(ignoreMetricSuffix);
     if(ignoredMatch){
@@ -470,7 +515,7 @@ export function parseIntent(text, defaults = {pe:25, vol:30}, classifier = class
     }
   }
   for (const m of new Set(retainMissing)) {
-    if (conditions.some(c => c.metric === m)) {
+    if (conditions.some(c => c.metric === m && !c.allowMissing)) {
       missingConflicts.push(m);
       messages.push(missingConflictText(m));
     }
@@ -550,7 +595,7 @@ function resolveCompoundFollowUp(text, applied, currency) {
       const vErr = validate(merged);
       if (vErr) errors.push(vErr);
     }
-    const missingConflicts = p.retainMissing.filter(m => merged.some(c => c.metric === m));
+    const missingConflicts = p.retainMissing.filter(m => merged.some(c => c.metric === m && !c.allowMissing));
     for (const m of missingConflicts) errors.push(missingConflictText(m));
     const finalOrder = clearOrder ? null : p.order;
     const keepOrder = !clearOrder && !finalOrder;
@@ -573,7 +618,7 @@ function resolveCompoundFollowUp(text, applied, currency) {
   if (!p.conditions.length && (p.ignored.length || p.retainMissing.length || p.order)) {
     const remaining = applied.filter(c => !p.ignored.includes(c.metric)).map(c => ({...c}));
     const errors = [...realErrors];
-    const missingConflicts = p.retainMissing.filter(m => remaining.some(c => c.metric === m));
+    const missingConflicts = p.retainMissing.filter(m => remaining.some(c => c.metric === m && !c.allowMissing));
     for (const m of missingConflicts) errors.push(missingConflictText(m));
     if (errors.length) {
       return {...p, status:'clarify', conditions:remaining, keepOrder:!p.order, missingConflicts, messages:[...new Set(errors)]};
