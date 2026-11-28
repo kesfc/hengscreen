@@ -441,6 +441,11 @@ function parse() {
   const single=p.status==='blocked'?null:companyQuestion(parsedText,data.stocks,currency);
   if(single){
     offerFinancialMarket=false;draft=[];growthProposal=null;ambiguousFollowUp=null;choiceQueue=[];profitQuestion=false;otherIssues=false;otherIssueText='';hardBlocked=true;
+    if(single.fields){
+      pendingMessage=single.fields.map(metric=>companyFieldValue(single.stock,metric)).join('；')+'。';
+      refreshBlocking();renderCards();showEvidence(screen([single.stock],[])[0],pendingMessage);
+      return;
+    }
     if(!single.error && single.generalInquiry){
       const snapshotNotice=single.asksMissingValuation
         ?'当前页面为 '+data.asOf+' 固定历史快照（非实时行情），且 A 股行情归档不含估值或财报字段；已为您展示 '+single.stock.name+' 该日归档行情，不作估值高低或买卖判断。'
@@ -752,6 +757,18 @@ function showAShareEvidence(r, notice=''){
     }catch(error){target.textContent='本次扶摇查询失败：'+error.message;}
     finally{b.disabled=false;}
   };
+}
+function companyFieldValue(stock,metric){
+  const field=metrics[metric];
+  if(!allowed.includes(metric))return field.short+'：当前市场归档缺少此字段';
+  let period=data.asOf;
+  if(metric==='growth')period=data.revenuePeriod+'，对比上年同月';
+  if(metric==='divYield')period+='，股利年度 '+(stock.dividendYear??'缺失');
+  if(metric==='eps')period=data.earningsPeriod;
+  if(metric==='vol'||metric==='periodReturn')period=data.timeframe.start+' 至 '+data.asOf;
+  const unit=field.unit==='元'?currency:field.unit;
+  const value=usableValue(metric,stock[metric])?num(stock[metric])+unit:'缺数据';
+  return field.short+' '+value+'（'+period+'）';
 }
 function showEvidence(r, notice=''){
   const s=r.stock;
