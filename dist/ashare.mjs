@@ -46,9 +46,20 @@ export function parseAShare(text,applied=[]){
     .replace('可写营收同比、每股盈余、历史涨跌、估值、股息率或行业，并说明方向。','当前 A 股档案可写收盘价、当日涨跌幅、20 日涨跌幅或波动率，并说明方向。')
     .replace('请描述市盈率、历史波动或营收同比的筛选条件。','请描述收盘价、当日涨跌幅、20 日涨跌幅或波动率的筛选条件。');
   if(p.status==='blocked')return {...p,messages:p.messages.map(adaptMessage)};
-  const missing=p.conditions.filter(c=>!aMetrics.includes(c.metric));
-  const filtered=p.conditions.filter(c=>aMetrics.includes(c.metric));
+  let ambiguousFollowUp=p.ambiguousFollowUp??null;
+  let sourceConditions=p.conditions;
   const messages=p.messages.map(adaptMessage);
+  if(ambiguousFollowUp){
+    const ambAll=[...ambiguousFollowUp.keepAndAdd,...ambiguousFollowUp.replaceOnly];
+    const ambUnsupported=ambAll.filter(c=>!aMetrics.includes(c.metric));
+    if(ambUnsupported.length){
+      sourceConditions=ambiguousFollowUp.keepAndAdd;
+      ambiguousFollowUp=null;
+      for(let i=messages.length-1;i>=0;i--)if(messages[i].includes('请确认是在原策略上修改'))messages.splice(i,1);
+    }
+  }
+  const missing=sourceConditions.filter(c=>!aMetrics.includes(c.metric));
+  const filtered=sourceConditions.filter(c=>aMetrics.includes(c.metric));
   const unavailableSort=p.order&&!aMetrics.includes(p.order.metric);
   if(unavailableSort)messages.push('A 股档案没有'+metrics[p.order.metric].short+'排序字段。');
   const unavailableRetain=(p.retainMissing??[]).filter(m=>!aMetrics.includes(m));
@@ -60,6 +71,7 @@ export function parseAShare(text,applied=[]){
   const choices=(p.choices??[]).map(q=>({...q,options:q.options.filter(([,m])=>aMetrics.includes(m))})).filter(q=>q.options.length);
   const droppedChoices=(p.choices?.length??0)>choices.length;
   if(droppedChoices)messages.push('这项要求需要财报或估值证据。可改查收盘价、历史涨跌或波动率。');
-  const canReviewFinancials=(missing.length>0||unavailableRetain.length>0||!!p.proposal||droppedChoices)&&!/(?:[AB]\s*股|沪|深|京|台股|港股|美股|\d{6})/i.test(text)&&p.messages.length===0;
-  return {...p,order:unavailableSort?null:p.order,retainMissing,missingConflicts,canReviewFinancials,conditions:filtered,proposal:null,choices,messages,status:unavailableSort||unavailableRetain.length||missing.length||p.proposal||p.choices?.length||missingConflicts.length?'clarify':p.status};
+  const hadOtherMessages=p.messages.some(m=>!m.includes('请确认是在原策略上修改'));
+  const canReviewFinancials=(missing.length>0||unavailableRetain.length>0||!!p.proposal||droppedChoices)&&!/(?:[AB]\s*股|沪|深|京|台股|港股|美股|\d{6})/i.test(text)&&!hadOtherMessages;
+  return {...p,ambiguousFollowUp,order:unavailableSort?null:p.order,retainMissing,missingConflicts,canReviewFinancials,conditions:filtered,proposal:null,choices,messages,status:unavailableSort||unavailableRetain.length||missing.length||p.proposal||p.choices?.length||missingConflicts.length||ambiguousFollowUp?'clarify':p.status};
 }

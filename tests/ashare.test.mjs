@@ -137,4 +137,11 @@ test('A 股口语涨跌、动量澄清与未覆盖行业提示保持一致',()=>
  assert.deepEqual(consumer.conditions.map(c=>c.metric),['vol']);
  assert.match(consumer.messages.join(''),/不含行业分类字段.*消费股/);
  assert.match(consumer.messages.join(''),/缺少市盈率/);
+ const prevCN=parseAShare('收盘价低于10元，波动率低于30%').conditions;
+ const ambCN=parseAShare('不需要考虑波动率，市盈率低于15倍',prevCN);
+ assert.equal(ambCN.status,'clarify');
+ assert.equal(ambCN.ambiguousFollowUp,null);
+ assert.deepEqual(ambCN.conditions.map(c=>c.metric),['close']);
+ assert.match(ambCN.messages.join(''),/缺少市盈率/);
+ assert.equal(ambCN.canReviewFinancials,true);
 });

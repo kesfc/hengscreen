@@ -224,4 +224,17 @@ test('同句组合增删条件、继承缺数冲突、多指标撤销与取消�
  assert.equal(clearOrd.order,null);
  assert.equal(clearOrd.keepOrder,false);
  assert.deepEqual(clearOrd.conditions.map(c=>c.metric),['close']);
+
+ // Ambiguous revoke + new condition + retainMissing preserves retainMissing for post-selection conflict check (357 vs 375).
+ const ambRetain=parseFollowUp('不需要考虑收盘价，股息率大于3%，市盈率缺失的也要保留',twoRules);
+ assert.equal(ambRetain?.status,'clarify');
+ assert.ok(ambRetain.ambiguousFollowUp);
+ assert.deepEqual(ambRetain.ambiguousFollowUp.keepAndAdd.map(c=>c.metric),['pe','divYield']);
+ assert.deepEqual(ambRetain.ambiguousFollowUp.retainMissing,['pe']);
+ const strict357=screen(tw,ambRetain.ambiguousFollowUp.keepAndAdd);
+ assert.deepEqual(['pass','fail','unknown'].map(s=>strict357.filter(r=>r.state===s).length),[357,713,28]);
+ const allow375=screen(tw,ambRetain.ambiguousFollowUp.keepAndAdd.map(c=>c.metric==='pe'?{...c,allowMissing:true}:c));
+ assert.deepEqual(['pass','fail','unknown'].map(s=>allow375.filter(r=>r.state===s).length),[375,713,10]);
+ const pass375Codes=new Set(allow375.filter(r=>r.state==='pass').map(r=>r.stock.code));
+ for(const code of ['1218','1219','1235','1445'])assert.ok(pass375Codes.has(code),code);
 });
